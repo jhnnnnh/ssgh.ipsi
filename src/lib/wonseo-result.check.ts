@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { applyResultChange, finalResult, resultBadge, waitlistTrail } from "./wonseo-result";
 
-const empty = { stage1_result: null, first_result: null, waitlist_number: null, waitlist_progress: null, waitlist_final: null };
+const empty = { stage1_result: null, first_result: null, waitlist_number: null, waitlist_progress: null, waitlist_final: null, min_standard_failed: false };
 const staged = { ...empty, selection_mode: "multi" as const };
 const single = { ...empty, selection_mode: "single" as const };
 
@@ -40,5 +40,10 @@ assert.equal(waitlistTrail(waiting), "예비 23 → 11 → 4");
 assert.equal(waitlistTrail({ ...waiting, waitlist_progress: null }), null);
 assert.equal(waitlistTrail({ ...waiting, waitlist_progress: null, waitlist_final: "합격" }), "예비 23");
 assert.equal(waitlistTrail({ ...single, first_result: "합격" }), null);
+
+// 최저 미충족은 최초 발표 불합격에만 남고, 다른 결과로 바꾸면 확인 없이 풀린다
+const minFail = { ...single, first_result: "불합격" as const, min_standard_failed: true };
+assert.deepEqual(applyResultChange(minFail, { first_result: "합격" }), { next: { ...empty, first_result: "합격" }, wipes: false });
+assert.equal(applyResultChange(minFail, {}).next.min_standard_failed, true);
 
 console.log("wonseo-result OK");

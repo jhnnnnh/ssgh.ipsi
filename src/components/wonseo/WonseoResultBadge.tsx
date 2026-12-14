@@ -222,6 +222,19 @@ export function WonseoResultBadge({
               )}
             </Row>
           )}
+          {card.first_result === "불합격" && (
+            <Row label="">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={card.min_standard_failed}
+                  onChange={() => change({ min_standard_failed: !card.min_standard_failed })}
+                  className="accent-rose-600"
+                />
+                최저미충족
+              </label>
+            </Row>
+          )}
           {card.first_result === "예비" && (
             <Row label="충원">
               <input

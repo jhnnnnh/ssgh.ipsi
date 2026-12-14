@@ -3,7 +3,7 @@ import type { FirstResult, StageResult, WonseoCard } from "@/lib/database.types"
 /** 원서 카드의 발표 결과 칸들. DB 칸 이름 그대로다. */
 export type CardResult = Pick<
   WonseoCard,
-  "stage1_result" | "first_result" | "waitlist_number" | "waitlist_progress" | "waitlist_final"
+  "stage1_result" | "first_result" | "waitlist_number" | "waitlist_progress" | "waitlist_final" | "min_standard_failed"
 >;
 
 type ResultSource = CardResult & Pick<WonseoCard, "selection_mode">;
@@ -65,6 +65,7 @@ export function applyResultChange(card: ResultSource, patch: Partial<CardResult>
     waitlist_number: card.waitlist_number,
     waitlist_progress: card.waitlist_progress,
     waitlist_final: card.waitlist_final,
+    min_standard_failed: card.min_standard_failed,
     ...patch,
   };
   if (!isStaged(card)) next.stage1_result = null;
@@ -78,6 +79,8 @@ export function applyResultChange(card: ResultSource, patch: Partial<CardResult>
     next.waitlist_progress = null;
     next.waitlist_final = null;
   }
+  // 최저 미충족 표시는 최초 발표가 불합격일 때만 의미가 있다. 체크 하나라 확인 없이 같이 지운다.
+  if (next.first_result !== "불합격") next.min_standard_failed = false;
   return { next, wipes: wipesFirst || wipesWaitlist };
 }
 

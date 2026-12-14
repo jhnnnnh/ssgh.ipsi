@@ -119,6 +119,8 @@ export type WonseoCard = {
   waitlist_number: number | null;
   waitlist_progress: string | null;
   waitlist_final: StageResult | null;
+  /** 최초 발표 불합격이 수능최저 미충족 때문인지. 최초 발표가 불합격일 때만 true. */
+  min_standard_failed: boolean;
   created_at: string;
   updated_at: string;
 };
