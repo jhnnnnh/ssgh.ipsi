@@ -54,6 +54,13 @@ export function resultBadge(card: ResultSource): { label: string; tone: ResultTo
   return { label: "발표 전", tone: "pending" };
 }
 
+/** 표·목록용 한 줄 결과(예: "불합격(최저 미충족)"). 접수 안 한 카드는 빈 문자열. */
+export function resultText(card: ResultSource & { is_submitted: boolean }): string {
+  if (!card.is_submitted) return "";
+  const { label } = resultBadge(card);
+  return card.min_standard_failed ? `${label}(최저 미충족)` : label;
+}
+
 /**
  * 결과 칸 하나를 바꾼 뒤, 앞 단계와 맞지 않게 된 뒤 단계 값을 비운다(DB 제약과 같은 규칙).
  * wipes=true면 이미 적어 둔 기록이 지워지므로 화면에서 먼저 확인을 받는다.

@@ -1,7 +1,8 @@
 import { normalizeDateInput } from "@/lib/time";
+import { resultText } from "@/lib/wonseo-result";
 import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
-export const WONSEO_TABLE_ROW_LABELS = ["지원정도", "지망대학", "학과", "전형유형", "세부전형명"] as const;
+export const WONSEO_TABLE_ROW_LABELS = ["지원정도", "지망대학", "학과", "전형유형", "세부전형명", "결과"] as const;
 
 export type WonseoTableRowLabel = (typeof WONSEO_TABLE_ROW_LABELS)[number];
 
@@ -18,6 +19,8 @@ export function wonseoTableCellValue(card: WonseoCard | undefined, label: Wonseo
       return card.category ?? "";
     case "세부전형명":
       return card.sub_category ?? "";
+    case "결과":
+      return resultText(card);
     default:
       return "";
   }
@@ -249,6 +252,11 @@ export function buildWonseoListColumns(
       "세부전형명",
       all.map((r) => r.card.sub_category ?? ""),
       11,
+    ),
+    col(
+      "결과",
+      all.map((r) => resultText(r.card)),
+      10,
     ),
   ];
   if (variant === "submitted") {

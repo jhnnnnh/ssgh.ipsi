@@ -12,6 +12,7 @@ import {
   type WonseoListFilter,
   type WonseoListSort,
 } from "@/lib/wonseo-table-data";
+import { resultText } from "@/lib/wonseo-result";
 import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
 const LEVELS: SupportLevel[] = ["상향", "소신", "적정", "하향"];
@@ -195,6 +196,7 @@ export function WonseoListView({
                     <td className="px-3 py-2 text-slate-700">{card.department || "-"}</td>
                     <td className="px-3 py-2 text-slate-700 break-words">{card.category || "-"}</td>
                     <td className="px-3 py-2 text-slate-700">{card.sub_category || "-"}</td>
+                    <td className="px-3 py-2 text-slate-700">{resultText(card) || "-"}</td>
                     {submitted && (
                       <>
                         <td className="px-3 py-2 text-slate-700 break-all">{card.application_number || "-"}</td>

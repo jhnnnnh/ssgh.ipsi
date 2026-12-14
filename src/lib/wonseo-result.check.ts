@@ -1,6 +1,6 @@
 // 실행: npx tsx src/lib/wonseo-result.check.ts
 import assert from "node:assert/strict";
-import { applyResultChange, finalResult, resultBadge, waitlistTrail } from "./wonseo-result";
+import { applyResultChange, finalResult, resultBadge, resultText, waitlistTrail } from "./wonseo-result";
 
 const empty = { stage1_result: null, first_result: null, waitlist_number: null, waitlist_progress: null, waitlist_final: null, min_standard_failed: false };
 const staged = { ...empty, selection_mode: "multi" as const };
@@ -45,5 +45,8 @@ assert.equal(waitlistTrail({ ...single, first_result: "합격" }), null);
 const minFail = { ...single, first_result: "불합격" as const, min_standard_failed: true };
 assert.deepEqual(applyResultChange(minFail, { first_result: "합격" }), { next: { ...empty, first_result: "합격" }, wipes: false });
 assert.equal(applyResultChange(minFail, {}).next.min_standard_failed, true);
+
+assert.equal(resultText({ ...minFail, is_submitted: true }), "불합격(최저 미충족)");
+assert.equal(resultText({ ...minFail, is_submitted: false }), "");
 
 console.log("wonseo-result OK");
