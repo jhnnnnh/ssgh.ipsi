@@ -26,7 +26,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
  * 인라인 편집 텍스트. 지망 순위(수동 입력)·수험번호·일정 라벨에 공용으로 쓴다 — 항상
  * 테두리가 보이는 입력칸으로 두면 값이 있을 때도 "빈 칸"처럼 보이고, 편집 상태로 바뀔 때
  * 테두리만큼 박스가 커져 글자가 밀리는 문제가 있어 테두리 없이 배경 필드만 살짝 티나게 한다. */
-function InlineEditableText({
+export function InlineEditableText({
   value,
   placeholder,
   onCommit,
@@ -78,7 +78,7 @@ function InlineEditableText({
 /** 자유 입력과 달력 선택 모두 같은 고정 폭을 유지한다. */
 const SCHEDULE_DATE_WIDTH = "w-[84px]";
 
-function InlineEditableDate({
+export function InlineEditableDate({
   value,
   placeholder,
   onCommit,

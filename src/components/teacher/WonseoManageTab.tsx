@@ -79,6 +79,16 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
     setAllCards(data ?? []);
   };
 
+  /** 표 칸에서 고친 값을 화면에 먼저 반영하고 DB에 저장한다. 실패하면 DB 값으로 되돌린다. */
+  async function patchCard(card: WonseoCard, patch: Partial<WonseoCard>) {
+    setAllCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, ...patch } : c)));
+    const { error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id);
+    if (error) {
+      showToast("저장에 실패했습니다.", "error");
+      await reloadAll();
+    }
+  }
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStudentView("all");
@@ -88,6 +98,9 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
     if (viewMode === "table" || viewMode === "submittedTable") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       reloadAll();
+    } else {
+      // 표에서 고친 값이 카드 화면에도 보이도록 돌아올 때 다시 읽는다.
+      void reloadCards();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode]);
@@ -257,9 +270,9 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
               </button>
             </div>
             {tableLayout === "list" ? (
-              <WonseoListView roster={roster} cards={allCards} />
+              <WonseoListView roster={roster} cards={allCards} onPatch={patchCard} />
             ) : (
-              <WonseoTableView roster={roster} cards={allCards} />
+              <WonseoTableView roster={roster} cards={allCards} onPatch={patchCard} />
             )}
           </div>
         ) : (
@@ -276,13 +289,24 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
               </button>
             </div>
             {tableLayout === "list" ? (
-              <WonseoListView roster={roster} cards={allCards} variant="submitted" />
+              <WonseoListView
+                roster={roster}
+                cards={allCards}
+                variant="submitted"
+                onPatch={patchCard}
+              />
             ) : (
-              <WonseoTableView roster={roster} cards={allCards} variant="submitted" />
+              <WonseoTableView
+                roster={roster}
+                cards={allCards}
+                variant="submitted"
+                onPatch={patchCard}
+              />
             )}
           </div>
         )}
       </Card>
+
 
       {selectedStudentId && (
         <WonseoCardModal

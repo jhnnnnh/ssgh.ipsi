@@ -1,14 +1,13 @@
 "use client";
 
 import { cn } from "@/lib/cn";
+import { CardFieldCell, type PatchCard } from "@/components/teacher/WonseoEditableCells";
 import { LEVEL_TABLE_CELL_STYLE } from "@/lib/wonseo-constants";
 import {
   WONSEO_SUBMITTED_TABLE_ROW_LABELS,
   WONSEO_TABLE_ROW_LABELS,
   buildSubmittedWonseoTableData,
   buildWonseoTableData,
-  wonseoSubmittedTableCellValue,
-  wonseoTableCellValue,
 } from "@/lib/wonseo-table-data";
 import type { Roster, WonseoCard } from "@/lib/database.types";
 
@@ -16,18 +15,17 @@ export function WonseoTableView({
   roster,
   cards,
   variant = "all",
+  onPatch,
 }: {
   roster: Roster[];
   cards: WonseoCard[];
   /** "submitted"면 접수 표시(is_submitted)된 카드만, 수험번호·일정 행을 더해 보여준다. */
   variant?: "all" | "submitted";
+  /** 칸에서 바로 고친 값을 카드에 저장한다. */
+  onPatch: PatchCard;
 }) {
   const rowLabels: readonly string[] =
     variant === "submitted" ? WONSEO_SUBMITTED_TABLE_ROW_LABELS : WONSEO_TABLE_ROW_LABELS;
-  const cellValue: (card: WonseoCard | undefined, label: string) => string =
-    variant === "submitted"
-      ? (card, label) => wonseoSubmittedTableCellValue(card, label as (typeof WONSEO_SUBMITTED_TABLE_ROW_LABELS)[number])
-      : (card, label) => wonseoTableCellValue(card, label as (typeof WONSEO_TABLE_ROW_LABELS)[number]);
   const data = variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards);
   const { students } = data;
   // 탭마다 지망 칸 수가 달라 표 폭이 바뀌지 않도록 최소 6칸(수시 6회)으로 맞춘다.
@@ -80,7 +78,7 @@ export function WonseoTableView({
               student={student}
               maxChoices={maxChoices}
               rowLabels={rowLabels}
-              cellValue={cellValue}
+              onPatch={onPatch}
             />
           ))}
         </tbody>
@@ -93,12 +91,12 @@ function StudentRows({
   student,
   maxChoices,
   rowLabels,
-  cellValue,
+  onPatch,
 }: {
   student: { studentId: string; name: string; cards: WonseoCard[] };
   maxChoices: number;
   rowLabels: readonly string[];
-  cellValue: (card: WonseoCard | undefined, label: string) => string;
+  onPatch: PatchCard;
 }) {
   return (
     <>
@@ -115,7 +113,6 @@ function StudentRows({
           <td className="text-slate-500 font-bold px-3 py-2 whitespace-nowrap">{label}</td>
           {Array.from({ length: maxChoices }, (_, i) => {
             const card = student.cards[i];
-            const value = cellValue(card, label);
             const isLevel = label === "지원정도" && card;
             return (
               <td
@@ -125,7 +122,7 @@ function StudentRows({
                   isLevel ? `font-bold ${LEVEL_TABLE_CELL_STYLE[card.level]}` : "text-slate-700",
                 )}
               >
-                {value || "-"}
+                {card ? <CardFieldCell card={card} label={label} onPatch={onPatch} /> : "-"}
               </td>
             );
           })}

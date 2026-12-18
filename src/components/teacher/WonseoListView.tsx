@@ -7,12 +7,17 @@ import { LEVEL_EMPHASIS_STYLE } from "@/lib/wonseo-constants";
 import {
   buildWonseoListColumns,
   buildWonseoListRows,
-  scheduleText,
   filterSortListRows,
   type WonseoListFilter,
   type WonseoListSort,
 } from "@/lib/wonseo-table-data";
-import { resultText } from "@/lib/wonseo-result";
+import {
+  LevelCell,
+  ResultCell,
+  ScheduleCell,
+  TextCell,
+  type PatchCard,
+} from "@/components/teacher/WonseoEditableCells";
 import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
 const LEVELS: SupportLevel[] = ["상향", "소신", "적정", "하향"];
@@ -28,11 +33,14 @@ export function WonseoListView({
   roster,
   cards,
   variant = "all",
+  onPatch,
 }: {
   roster: Roster[];
   cards: WonseoCard[];
   /** "submitted"면 접수 표시(is_submitted)된 카드만, 지망·수험번호·일정 열을 더해 보여준다. */
   variant?: "all" | "submitted";
+  /** 칸에서 바로 고친 값을 카드에 저장한다. */
+  onPatch: PatchCard;
 }) {
   const [filter, setFilter] = useState<WonseoListFilter>(EMPTY_FILTER);
   const submitted = variant === "submitted";
@@ -183,24 +191,31 @@ export function WonseoListView({
                     </td>
                     <td className="px-3 py-2 text-slate-700">{row.rank}지망</td>
                     <td className="px-3 py-2">
-                      <span
-                        className={cn(
-                          "inline-block px-2 py-0.5 rounded-md font-bold",
-                          LEVEL_EMPHASIS_STYLE[card.level].badge,
-                        )}
-                      >
-                        {card.level}
-                      </span>
+                      <LevelCell card={card} onPatch={onPatch} />
                     </td>
-                    <td className="px-3 py-2 text-slate-800 font-semibold">{card.university || "-"}</td>
-                    <td className="px-3 py-2 text-slate-700">{card.department || "-"}</td>
-                    <td className="px-3 py-2 text-slate-700 break-words">{card.category || "-"}</td>
-                    <td className="px-3 py-2 text-slate-700">{card.sub_category || "-"}</td>
-                    <td className="px-3 py-2 text-slate-700">{resultText(card) || "-"}</td>
+                    <td className="px-3 py-2">
+                      <TextCell card={card} field="university" onPatch={onPatch} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <TextCell card={card} field="department" onPatch={onPatch} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <TextCell card={card} field="category" onPatch={onPatch} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <TextCell card={card} field="sub_category" onPatch={onPatch} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <ResultCell card={card} onPatch={onPatch} />
+                    </td>
                     {submitted && (
                       <>
-                        <td className="px-3 py-2 text-slate-700 break-all">{card.application_number || "-"}</td>
-                        <td className="px-3 py-2 text-slate-700">{scheduleText(card) || "-"}</td>
+                        <td className="px-3 py-2">
+                          <TextCell card={card} field="application_number" onPatch={onPatch} />
+                        </td>
+                        <td className="px-3 py-2">
+                          <ScheduleCell card={card} onPatch={onPatch} />
+                        </td>
                       </>
                     )}
                   </tr>
