@@ -42,7 +42,7 @@ export function WonseoTableView({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto isolate">
       <table className="text-xs border-collapse w-full table-fixed min-w-max">
         <colgroup>
           <col className="w-16" />

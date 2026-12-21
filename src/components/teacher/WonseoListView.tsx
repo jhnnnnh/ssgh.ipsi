@@ -161,7 +161,7 @@ export function WonseoListView({
       {shown.length === 0 ? (
         <p className="text-center py-12 text-xs font-semibold text-slate-500">조건에 맞는 원서가 없습니다.</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200">
+        <div className="overflow-x-auto isolate rounded-2xl border border-slate-200">
           <table className="text-xs border-collapse table-fixed" style={{ width: `${tableWidthEm}em` }}>
             <colgroup>
               {columns.map((c) => (
