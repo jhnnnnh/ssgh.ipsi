@@ -18,10 +18,10 @@ import {
 
 /** 진행 중(발표 전·1단계 합격·예비)은 조용한 회색 테두리, 확정된 합격·불합격만 색을 채운다. */
 export const RESULT_TONE_STYLE: Record<ResultTone, string> = {
-  pending: "bg-white text-slate-500 border-slate-200",
+  pending: "bg-white text-slate-400 border-slate-300 border-dashed",
   stage: "bg-white text-slate-700 border-slate-200",
   pass: "bg-emerald-600 text-white border-emerald-600",
-  waitlist: "bg-white text-slate-700 border-slate-200",
+  waitlist: "bg-white text-amber-700 border-amber-300",
   fail: "bg-rose-600 text-white border-rose-600",
 };
 const CHIP = "text-xs font-bold px-2 py-1 rounded-[8px] border";
