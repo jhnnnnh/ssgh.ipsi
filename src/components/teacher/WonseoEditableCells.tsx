@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { LEVEL_EMPHASIS_STYLE, LEVEL_OPTIONS } from "@/lib/wonseo-constants";
 import { InlineEditableDate, InlineEditableText } from "@/components/wonseo/WonseoCardView";
 import { WonseoResultBadge } from "@/components/wonseo/WonseoResultBadge";
+import { placePopup, popupHasFocus } from "@/lib/popup-position";
 import { scheduleText } from "@/lib/wonseo-table-data";
 import type { ScheduleEvent, SupportLevel, WonseoCard } from "@/lib/database.types";
 
@@ -79,23 +80,14 @@ export function ScheduleCell({ card, onPatch }: { card: WonseoCard; onPatch: Pat
   const edit = (id: string, key: "label" | "date", value: string) =>
     save(events.map((s) => (s.id === id ? { ...s, [key]: value } : s)));
 
-  function place() {
-    const popup = popupRef.current;
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!popup || !rect || !popup.matches(":popover-open")) return;
-    popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - popup.offsetWidth - 8))}px`;
-    popup.style.top = `${
-      rect.bottom + popup.offsetHeight + 12 <= window.innerHeight
-        ? rect.bottom + 6
-        : Math.max(8, rect.top - popup.offsetHeight - 6)
-    }px`;
-  }
+  const place = () => placePopup(popupRef.current, triggerRef.current);
   // 일정이 늘면 창 높이도 바뀌므로 위치를 다시 잡는다.
   useEffect(place);
   useEffect(() => {
     if (!isOpen) return;
     const close = (e: Event) => {
       const popup = popupRef.current;
+      if (popupHasFocus(popup)) return;
       if (popup && !(e.target instanceof Node && popup.contains(e.target))) popup.hidePopover();
     };
     document.addEventListener("scroll", close, true);

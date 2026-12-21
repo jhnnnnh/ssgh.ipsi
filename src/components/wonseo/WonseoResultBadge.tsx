@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { placePopup, popupHasFocus } from "@/lib/popup-position";
 import type { WonseoCard } from "@/lib/database.types";
 import {
   FIRST_RESULT_OPTIONS,
@@ -63,22 +64,14 @@ export function WonseoResultBadge({
   const [pending, setPending] = useState<CardResult | null>(null);
   const badge = resultBadge(card);
 
-  const positionPopup = useCallback(() => {
-    const popup = popupRef.current;
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!popup || !rect || !popup.matches(":popover-open")) return;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    popup.style.left = `${Math.max(8, Math.min(rect.left, width - popup.offsetWidth - 8))}px`;
-    popup.style.top = `${
-      rect.bottom + popup.offsetHeight + 12 <= height ? rect.bottom + 6 : Math.max(8, rect.top - popup.offsetHeight - 6)
-    }px`;
-  }, []);
+  const positionPopup = useCallback(() => placePopup(popupRef.current, triggerRef.current), []);
 
   useEffect(() => {
     if (!isOpen) return;
     const closeOnScroll = (event: Event) => {
       const popup = popupRef.current;
+      // 휴대폰에서 입력칸을 누르면 브라우저가 화면을 스크롤하는데, 그때 창이 닫히면 안 된다.
+      if (popupHasFocus(popup)) return;
       if (popup && !(event.target instanceof Node && popup.contains(event.target))) popup.hidePopover();
     };
     window.addEventListener("resize", positionPopup);

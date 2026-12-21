@@ -170,10 +170,14 @@ export function WonseoListView({
             </colgroup>
             <thead>
               <tr>
-                {columns.map(({ label: h }) => (
+                {columns.map(({ label: h }, i) => (
                   <th
                     key={h}
-                    className="bg-slate-900 text-white font-bold px-3 py-2.5 text-left whitespace-nowrap sticky top-0 overflow-hidden"
+                    className={cn(
+                      "bg-slate-900 text-white font-bold px-3 py-2.5 text-left whitespace-nowrap sticky top-0 overflow-hidden",
+                      // 첫 열(학생)은 좌우로 밀 때 고정한다.
+                      i === 0 && "left-0 z-20",
+                    )}
                   >
                     {h}
                   </th>
@@ -185,7 +189,7 @@ export function WonseoListView({
                 const { card } = row;
                 return (
                   <tr key={card.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-bold text-slate-800 break-words">
+                    <td className="px-3 py-2 font-bold text-slate-800 break-words sticky left-0 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
                       <span className="text-slate-400 font-semibold mr-1.5">{row.studentId}</span>
                       {row.name}
                     </td>

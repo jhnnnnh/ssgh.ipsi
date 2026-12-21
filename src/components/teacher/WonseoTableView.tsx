@@ -53,10 +53,14 @@ export function WonseoTableView({
         </colgroup>
         <thead>
           <tr>
-            {["이름", "구분"].map((h) => (
+            {["이름", "구분"].map((h, i) => (
               <th
                 key={h}
-                className="bg-slate-900 text-white font-bold px-3 py-2.5 whitespace-nowrap sticky top-0"
+                className={cn(
+                  "bg-slate-900 text-white font-bold px-3 py-2.5 whitespace-nowrap sticky top-0 z-20",
+                  // 이름·구분 두 열은 좌우로 밀 때 고정한다(열 너비 w-16 = 4rem).
+                  i === 0 ? "left-0" : "left-16",
+                )}
               >
                 {h}
               </th>
@@ -105,12 +109,14 @@ function StudentRows({
           {li === 0 && (
             <td
               rowSpan={rowLabels.length}
-              className="bg-indigo-50 text-slate-800 font-bold text-center align-middle px-2 py-2 border-r border-slate-200 whitespace-nowrap"
+              className="bg-indigo-50 text-slate-800 font-bold text-center align-middle px-2 py-2 border-r border-slate-200 whitespace-nowrap sticky left-0 z-10"
             >
               {student.name}
             </td>
           )}
-          <td className="text-slate-500 font-bold px-3 py-2 whitespace-nowrap">{label}</td>
+          <td className="text-slate-500 font-bold px-3 py-2 whitespace-nowrap sticky left-16 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
+            {label}
+          </td>
           {Array.from({ length: maxChoices }, (_, i) => {
             const card = student.cards[i];
             const isLevel = label === "지원정도" && card;
