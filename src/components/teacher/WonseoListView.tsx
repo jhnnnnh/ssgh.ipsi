@@ -185,10 +185,12 @@ export function WonseoListView({
               </tr>
             </thead>
             <tbody>
-              {shown.map((row) => {
+              {shown.map((row, i) => {
                 const { card } = row;
+                // 학번순일 때만 같은 학생의 원서가 붙어 있으므로 그때만 학생 경계를 긋는다.
+                const newStudent = filter.sort === "student" && i > 0 && shown[i - 1].studentId !== row.studentId;
                 return (
-                  <tr key={card.id} className="border-t border-slate-100">
+                  <tr key={card.id} className={cn("border-t", newStudent ? "border-t-2 border-slate-500" : "border-slate-100")}>
                     <td className="px-3 py-2 font-bold text-slate-800 break-words sticky left-0 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
                       <span className="text-slate-400 font-semibold mr-1.5">{row.studentId}</span>
                       {row.name}

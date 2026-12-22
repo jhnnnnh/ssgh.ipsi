@@ -257,6 +257,7 @@ export function buildWonseoListColumns(
       "결과",
       all.map((r) => resultText(r.card)),
       10,
+      3, // 칩 테두리·여백·화살표 자리
     ),
   ];
   if (variant === "submitted") {
