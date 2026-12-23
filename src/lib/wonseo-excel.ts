@@ -1,11 +1,16 @@
+import type { Workbook } from "exceljs";
+import { resultText } from "@/lib/wonseo-result";
 import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 import {
   WONSEO_SUBMITTED_TABLE_ROW_LABELS,
   WONSEO_TABLE_ROW_LABELS,
   buildSubmittedWonseoTableData,
+  buildWonseoListColumns,
   buildWonseoTableData,
+  scheduleText,
   wonseoSubmittedTableCellValue,
   wonseoTableCellValue,
+  type WonseoListRow,
 } from "@/lib/wonseo-table-data";
 
 const LEVEL_COLORS: Record<SupportLevel, { font: string; bg: string }> = {
@@ -104,6 +109,70 @@ export async function exportWonseoExcel(
     }
   }
 
+  await downloadWorkbook(workbook, variant === "submitted" ? "접수한원서현황" : "수시원서현황");
+}
+
+/**
+ * "원서 목록" 화면에 보이는 줄(필터·정렬 적용된 rows)을 같은 열 구성으로, 원서 1장 = 1줄로 내보낸다.
+ * groupByStudent면 화면처럼 학생이 바뀌는 줄 위에 굵은 선을 긋는다.
+ */
+export async function exportWonseoListExcel(
+  roster: Roster[],
+  cards: WonseoCard[],
+  rows: WonseoListRow[],
+  variant: "all" | "submitted",
+  groupByStudent: boolean,
+) {
+  const ExcelJS = (await import("exceljs")).default;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("원서 목록", { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
+  // 엑셀 열 너비는 숫자 한 글자 폭 기준이라 em(한글 한 글자)의 약 2배다.
+  sheet.columns = buildWonseoListColumns(roster, cards, variant).map((c) => ({
+    header: c.label,
+    width: Math.round(c.widthEm * 1.8),
+  }));
+
+  for (const { card, studentId, name, rank } of rows) {
+    sheet.addRow([
+      `${studentId} ${name}`,
+      `${rank}지망`,
+      card.level,
+      card.university ?? "",
+      card.department ?? "",
+      card.category ?? "",
+      card.sub_category ?? "",
+      resultText(card),
+      ...(variant === "submitted" ? [card.application_number ?? "", scheduleText(card)] : []),
+    ]);
+  }
+
+  sheet.eachRow((row, r) => {
+    const newStudent = groupByStudent && r > 2 && rows[r - 2].studentId !== rows[r - 3].studentId;
+    row.eachCell({ includeEmpty: true }, (cell, c) => {
+      cell.alignment = { vertical: "middle", wrapText: true };
+      cell.border = {
+        top: newStudent ? { style: "medium", color: { argb: "FF596579" } } : BORDER,
+        bottom: BORDER,
+        left: BORDER,
+        right: BORDER,
+      };
+      if (r === 1) {
+        cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: HEADER_BG } };
+      } else if (c === 1) {
+        cell.font = { bold: true };
+      } else if (c === 3) {
+        const colors = LEVEL_COLORS[rows[r - 2].card.level];
+        cell.font = { bold: true, color: { argb: colors.font } };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: colors.bg } };
+      }
+    });
+  });
+
+  await downloadWorkbook(workbook, variant === "submitted" ? "접수한원서목록" : "수시원서목록");
+}
+
+async function downloadWorkbook(workbook: Workbook, fileNamePrefix: string) {
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -111,7 +180,6 @@ export async function exportWonseoExcel(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  const fileNamePrefix = variant === "submitted" ? "접수한원서현황" : "수시원서현황";
   a.download = `${fileNamePrefix}_${new Date().toISOString().slice(0, 10)}.xlsx`;
   document.body.appendChild(a);
   a.click();

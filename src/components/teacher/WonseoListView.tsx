@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RotateCcw, Search } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LEVEL_EMPHASIS_STYLE } from "@/lib/wonseo-constants";
@@ -9,6 +9,7 @@ import {
   buildWonseoListRows,
   filterSortListRows,
   type WonseoListFilter,
+  type WonseoListRow,
   type WonseoListSort,
 } from "@/lib/wonseo-table-data";
 import {
@@ -27,13 +28,14 @@ const SELECT_CLASS =
 
 /**
  * 교사 "전체 보기 / 접수한 원서 보기"의 원서 목록 모드: 반 학생 모두의 원서를 원서 1장 = 1줄로 나열하고 검색·지원정도·
- * 전형유형·대학으로 거르고 정렬한다. 엑셀 다운로드는 이 필터와 상관없이 반 전체를 받는다.
+ * 전형유형·대학으로 거르고 정렬한다. 엑셀 다운로드도 지금 보이는 줄과 순서 그대로 받는다.
  */
 export function WonseoListView({
   roster,
   cards,
   variant = "all",
   onPatch,
+  onShownChange,
 }: {
   roster: Roster[];
   cards: WonseoCard[];
@@ -41,6 +43,8 @@ export function WonseoListView({
   variant?: "all" | "submitted";
   /** 칸에서 바로 고친 값을 카드에 저장한다. */
   onPatch: PatchCard;
+  /** 지금 보이는 줄(필터·정렬 적용)을 알린다. 엑셀 다운로드가 쓴다. */
+  onShownChange: (shown: { rows: WonseoListRow[]; sort: WonseoListSort }) => void;
 }) {
   const [filter, setFilter] = useState<WonseoListFilter>(EMPTY_FILTER);
   const submitted = variant === "submitted";
@@ -48,6 +52,7 @@ export function WonseoListView({
   // 열 너비는 반 전체 원서 기준이라 탭·정렬·필터를 바꿔도 표가 흔들리지 않는다.
   const columns = useMemo(() => buildWonseoListColumns(roster, cards, variant), [roster, cards, variant]);
   const shown = useMemo(() => filterSortListRows(rows, filter), [rows, filter]);
+  useEffect(() => onShownChange({ rows: shown, sort: filter.sort }), [onShownChange, shown, filter.sort]);
   const categories = useMemo(() => uniqueSorted(rows.map((r) => r.card.category)), [rows]);
   const universities = useMemo(() => uniqueSorted(rows.map((r) => r.card.university)), [rows]);
   const set = (patch: Partial<WonseoListFilter>) => setFilter((f) => ({ ...f, ...patch }));

@@ -21,7 +21,8 @@ import {
 } from "@/components/wonseo/WonseoCardControls";
 import { WonseoTableView } from "@/components/teacher/WonseoTableView";
 import { WonseoListView } from "@/components/teacher/WonseoListView";
-import { exportWonseoExcel } from "@/lib/wonseo-excel";
+import { exportWonseoExcel, exportWonseoListExcel } from "@/lib/wonseo-excel";
+import type { WonseoListRow, WonseoListSort } from "@/lib/wonseo-table-data";
 import type { Roster, WonseoCard } from "@/lib/database.types";
 
 type ViewMode = "cards" | "table" | "submittedTable";
@@ -35,6 +36,11 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
   const [viewMode, setViewMode] = useState<ViewMode>("cards");
   /** 전체 보기·접수한 원서 보기의 표 모양: 학생별 표(원서가 옆으로) / 원서 목록(원서 1장 = 1줄, 필터). */
   const [tableLayout, setTableLayout] = useState<"student" | "list">("student");
+  /** 원서 목록에 지금 보이는 줄. 엑셀을 화면 그대로 내보낼 때 쓴다. */
+  const [listShown, setListShown] = useState<{ rows: WonseoListRow[]; sort: WonseoListSort }>({
+    rows: [],
+    sort: "student",
+  });
   const [allCards, setAllCards] = useState<WonseoCard[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<WonseoCard | null>(null);
@@ -115,6 +121,16 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
   }
 
   async function handleExportExcel(variant: "all" | "submitted" = "all") {
+    if (tableLayout === "list") {
+      if (listShown.rows.length === 0) {
+        showToast("내보낼 원서가 없습니다.", "error");
+        return;
+      }
+      setExporting(true);
+      await exportWonseoListExcel(roster, allCards, listShown.rows, variant, listShown.sort === "student");
+      setExporting(false);
+      return;
+    }
     setExporting(true);
     const { data, error } = await supabase.from("wonseo_cards").select("*");
     if (error || !data) {
@@ -270,7 +286,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
               </button>
             </div>
             {tableLayout === "list" ? (
-              <WonseoListView roster={roster} cards={allCards} onPatch={patchCard} />
+              <WonseoListView roster={roster} cards={allCards} onPatch={patchCard} onShownChange={setListShown} />
             ) : (
               <WonseoTableView roster={roster} cards={allCards} onPatch={patchCard} />
             )}
@@ -294,6 +310,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
                 cards={allCards}
                 variant="submitted"
                 onPatch={patchCard}
+                onShownChange={setListShown}
               />
             ) : (
               <WonseoTableView
