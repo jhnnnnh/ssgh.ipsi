@@ -20,6 +20,20 @@ export function currentWaitlistNumber(card: CardResult): number | null {
   return numbers ? Number(numbers[numbers.length - 1]) : card.waitlist_number;
 }
 
+/** 예비 번호 입력칸에 보일 글: 최초 예비 번호와 충원 기록을 이어 붙인다(예: "23 → 11 → 4"). */
+export function waitlistInputText(card: CardResult): string {
+  return [card.waitlist_number, card.waitlist_progress].filter(Boolean).join(" → ");
+}
+
+/** 예비 번호 입력칸의 글을 저장할 값으로 나눈다. 맨 앞 숫자가 최초 예비 번호, 화살표(쉼표·빈칸도 됨) 뒤가 충원 기록이다. */
+export function parseWaitlistInput(raw: string): Pick<CardResult, "waitlist_number" | "waitlist_progress"> {
+  const text = raw.trim();
+  const m = text.match(/^([1-9]\d{0,5})\s*번?(?:(?:\s*(?:→|->|>|,|-|~|\/)\s*|\s+)(.*))?$/);
+  // 숫자로 시작하지 않는 자유로운 메모는 그대로 충원 기록에 둔다.
+  if (!m) return { waitlist_number: null, waitlist_progress: text || null };
+  return { waitlist_number: Number(m[1]), waitlist_progress: m[2] || null };
+}
+
 /**
  * 카드 바닥에 배지와 함께 보일 예비 순위 기록(예: "예비 23 → 11 → 4"). 배지와 같은 말만
  * 반복하게 되는 경우(충원 메모 없이 최초 예비 번호만 있는 진행 중 상태)는 null.

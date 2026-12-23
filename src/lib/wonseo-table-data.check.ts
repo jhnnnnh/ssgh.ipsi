@@ -38,7 +38,7 @@ const cards = [
   card("30201", { level: "하향", is_submitted: false }),
   card("99999", {}), // 명단에 없는 학생은 빠진다
 ];
-const base: WonseoListFilter = { query: "", levels: [], category: "", university: "", sort: "student" };
+const base: WonseoListFilter = { query: "", levels: [], category: "", university: "", result: "", sort: "student" };
 
 const all = buildWonseoListRows(roster, cards, "all");
 assert.deepEqual(
@@ -67,6 +67,25 @@ assert.deepEqual(
   filterSortListRows(sub, { ...base, sort: "date" }).map((r) => r.firstDate),
   ["2026-11-15", "2026-11-20"],
 );
+// 결과 필터: 충원합격은 합격, 충원까지 불합격이면 불합격, 진행 중인 예비만 예비
+const results = buildWonseoListRows(
+  roster,
+  [
+    card("30201", { id: "first", first_result: "합격" }),
+    card("30201", { id: "extra", first_result: "예비", waitlist_final: "합격" }),
+    card("30201", { id: "wait", first_result: "예비", waitlist_number: 3 }),
+    card("30201", { id: "lost", first_result: "예비", waitlist_final: "불합격" }),
+    card("30201", { id: "stage1", selection_mode: "multi", stage1_result: "불합격" }),
+    card("30201", { id: "none" }),
+  ],
+  "all",
+);
+const idsOf = (result: WonseoListFilter["result"]) =>
+  filterSortListRows(results, { ...base, result }).map((r) => r.card.id).sort();
+assert.deepEqual(idsOf("합격"), ["extra", "first"]);
+assert.deepEqual(idsOf("예비"), ["wait"]);
+assert.deepEqual(idsOf("불합격"), ["lost", "stage1"]);
+assert.equal(idsOf("").length, 6);
 console.log("wonseo list ok");
 
 // 열 너비: 반 전체 원서 기준이라 필터와 무관하고, 두 탭의 같은 열 너비가 같다.

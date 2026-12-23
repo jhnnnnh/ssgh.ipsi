@@ -1,5 +1,5 @@
 import { normalizeDateInput } from "@/lib/time";
-import { resultText } from "@/lib/wonseo-result";
+import { resultBadge, resultText, type ResultTone } from "@/lib/wonseo-result";
 import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
 export const WONSEO_TABLE_ROW_LABELS = ["지원정도", "지망대학", "학과", "전형유형", "세부전형명", "결과"] as const;
@@ -122,8 +122,15 @@ export type WonseoListFilter = {
   levels: SupportLevel[];
   category: string;
   university: string;
+  /** 발표 결과. ""면 전체. */
+  result: WonseoListResult | "";
   sort: WonseoListSort;
 };
+
+export type WonseoListResult = "합격" | "예비" | "불합격";
+
+/** 결과 필터가 고르는 배지 색 구분. 충원합격은 합격, 1단계 불합격은 불합격에 든다. */
+const RESULT_FILTER_TONE: Record<WonseoListResult, ResultTone> = { 합격: "pass", 예비: "waitlist", 불합격: "fail" };
 
 const LEVEL_ORDER: SupportLevel[] = ["상향", "소신", "적정", "하향"];
 
@@ -157,13 +164,14 @@ export function buildWonseoListRows(
     );
 }
 
-/** 검색어(이름·학번·대학·학과)·지원정도·전형유형·대학으로 거르고 정렬한다. 같은 키 안에서는 원래 순서를 지킨다. */
+/** 검색어(이름·학번·대학·학과)·지원정도·전형유형·대학·결과로 거르고 정렬한다. 같은 키 안에서는 원래 순서를 지킨다. */
 export function filterSortListRows(rows: WonseoListRow[], f: WonseoListFilter): WonseoListRow[] {
   const q = f.query.replace(/\s+/g, "").toLowerCase();
   const filtered = rows.filter((r) => {
     if (f.levels.length > 0 && !f.levels.includes(r.card.level)) return false;
     if (f.category && r.card.category !== f.category) return false;
     if (f.university && r.card.university !== f.university) return false;
+    if (f.result && resultBadge(r.card).tone !== RESULT_FILTER_TONE[f.result]) return false;
     if (!q) return true;
     const hay = [r.name, r.studentId, r.card.university, r.card.department].join(" ").replace(/\s+/g, "").toLowerCase();
     return hay.includes(q);

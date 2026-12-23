@@ -1,6 +1,14 @@
 // 실행: npx tsx src/lib/wonseo-result.check.ts
 import assert from "node:assert/strict";
-import { applyResultChange, finalResult, resultBadge, resultText, waitlistTrail } from "./wonseo-result";
+import {
+  applyResultChange,
+  finalResult,
+  parseWaitlistInput,
+  resultBadge,
+  resultText,
+  waitlistInputText,
+  waitlistTrail,
+} from "./wonseo-result";
 
 const empty = { stage1_result: null, first_result: null, waitlist_number: null, waitlist_progress: null, waitlist_final: null, min_standard_failed: false };
 const staged = { ...empty, selection_mode: "multi" as const };
@@ -40,6 +48,18 @@ assert.equal(waitlistTrail(waiting), "예비 23 → 11 → 4");
 assert.equal(waitlistTrail({ ...waiting, waitlist_progress: null }), null);
 assert.equal(waitlistTrail({ ...waiting, waitlist_progress: null, waitlist_final: "합격" }), "예비 23");
 assert.equal(waitlistTrail({ ...single, first_result: "합격" }), null);
+
+// 예비 번호 입력칸 하나로 최초 번호와 충원 기록을 같이 적는다
+assert.equal(waitlistInputText(waiting), "23 → 11 → 4");
+assert.equal(waitlistInputText({ ...waiting, waitlist_number: null }), "11 → 4");
+const parsed = (n: number | null, p: string | null) => ({ waitlist_number: n, waitlist_progress: p });
+assert.deepEqual(parseWaitlistInput("23 → 11 → 4"), parsed(23, "11 → 4"));
+assert.deepEqual(parseWaitlistInput(" 23번 "), parsed(23, null));
+assert.deepEqual(parseWaitlistInput("23, 11"), parsed(23, "11"));
+assert.deepEqual(parseWaitlistInput("23 11"), parsed(23, "11"));
+assert.deepEqual(parseWaitlistInput("11번에서 4번"), parsed(null, "11번에서 4번"));
+assert.deepEqual(parseWaitlistInput("0"), parsed(null, "0"));
+assert.deepEqual(parseWaitlistInput(""), parsed(null, null));
 
 // 최저 미충족은 최초 발표 불합격에만 남고, 다른 결과로 바꾸면 확인 없이 풀린다
 const minFail = { ...single, first_result: "불합격" as const, min_standard_failed: true };

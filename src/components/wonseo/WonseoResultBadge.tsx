@@ -11,7 +11,9 @@ import {
   applyResultChange,
   finalResult,
   isStaged,
+  parseWaitlistInput,
   resultBadge,
+  waitlistInputText,
   type CardResult,
   type ResultTone,
 } from "@/lib/wonseo-result";
@@ -105,14 +107,9 @@ export function WonseoResultBadge({
   const toggle = <K extends keyof CardResult>(key: K, value: CardResult[K]) =>
     change({ [key]: card[key] === value ? null : value } as Partial<CardResult>);
 
-  function commitWaitlistNumber(raw: string) {
-    const digits = raw.replace(/\D/g, "");
-    const value = digits ? Number(digits) : null;
-    if (value !== card.waitlist_number) change({ waitlist_number: value && value >= 1 ? value : null });
-  }
-  function commitProgress(raw: string) {
-    const value = raw.trim() || null;
-    if (value !== card.waitlist_progress) change({ waitlist_progress: value });
+  const waitlistText = waitlistInputText(card);
+  function commitWaitlist(raw: string) {
+    if (raw.trim() !== waitlistText) change(parseWaitlistInput(raw));
   }
   const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") e.currentTarget.blur();
@@ -196,21 +193,6 @@ export function WonseoResultBadge({
                       {v}
                     </button>
                   ))}
-                  {card.first_result === "예비" && (
-                    <span className="inline-flex items-center gap-1">
-                      <input
-                        key={`no-${card.waitlist_number}`}
-                        defaultValue={card.waitlist_number ?? ""}
-                        placeholder="번호"
-                        inputMode="numeric"
-                        aria-label="최초 예비 번호"
-                        onBlur={(e) => commitWaitlistNumber(e.target.value)}
-                        onKeyDown={blurOnEnter}
-                        className={`${INPUT} w-12`}
-                      />
-                      <span className="text-xs text-slate-500">번</span>
-                    </span>
-                  )}
                 </>
               )}
             </Row>
@@ -229,16 +211,16 @@ export function WonseoResultBadge({
             </Row>
           )}
           {card.first_result === "예비" && (
-            <Row label="충원">
+            <Row label="예비 번호">
               <input
-                key={`progress-${card.waitlist_progress}`}
-                defaultValue={card.waitlist_progress ?? ""}
+                key={waitlistText}
+                defaultValue={waitlistText}
                 placeholder="예: 11 → 4 (단계별 입력 가능)"
-                aria-label="충원 예비 순위"
+                aria-label="예비 번호"
                 maxLength={60}
-                onBlur={(e) => commitProgress(e.target.value)}
+                onBlur={(e) => commitWaitlist(e.target.value)}
                 onKeyDown={blurOnEnter}
-                className={`${INPUT} w-[170px]`}
+                className={`${INPUT} w-[220px]`}
               />
             </Row>
           )}

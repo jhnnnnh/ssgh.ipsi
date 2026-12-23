@@ -9,6 +9,7 @@ import {
   buildWonseoListRows,
   filterSortListRows,
   type WonseoListFilter,
+  type WonseoListResult,
   type WonseoListRow,
   type WonseoListSort,
 } from "@/lib/wonseo-table-data";
@@ -22,13 +23,13 @@ import {
 import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
 const LEVELS: SupportLevel[] = ["상향", "소신", "적정", "하향"];
-const EMPTY_FILTER: WonseoListFilter = { query: "", levels: [], category: "", university: "", sort: "student" };
+const EMPTY_FILTER: WonseoListFilter = { query: "", levels: [], category: "", university: "", result: "", sort: "student" };
 const SELECT_CLASS =
   "bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
 /**
  * 교사 "전체 보기 / 접수한 원서 보기"의 원서 목록 모드: 반 학생 모두의 원서를 원서 1장 = 1줄로 나열하고 검색·지원정도·
- * 전형유형·대학으로 거르고 정렬한다. 엑셀 다운로드도 지금 보이는 줄과 순서 그대로 받는다.
+ * 전형유형·대학·결과로 거르고 정렬한다. 엑셀 다운로드도 지금 보이는 줄과 순서 그대로 받는다.
  */
 export function WonseoListView({
   roster,
@@ -131,6 +132,17 @@ export function WonseoListView({
               {u}
             </option>
           ))}
+        </select>
+        <select
+          value={filter.result}
+          onChange={(e) => set({ result: e.target.value as WonseoListResult | "" })}
+          aria-label="결과"
+          className={SELECT_CLASS}
+        >
+          <option value="">결과 전체</option>
+          <option value="합격">합격</option>
+          <option value="예비">예비</option>
+          <option value="불합격">불합격</option>
         </select>
         <select
           value={filter.sort}

@@ -141,7 +141,8 @@ export async function exportWonseoListExcel(
       card.department ?? "",
       card.category ?? "",
       card.sub_category ?? "",
-      resultText(card),
+      // 원서 목록 화면은 접수 여부와 상관없이 결과를 보여주므로 엑셀도 똑같이 적는다.
+      resultText({ ...card, is_submitted: true }),
       ...(variant === "submitted" ? [card.application_number ?? "", scheduleText(card)] : []),
     ]);
   }
