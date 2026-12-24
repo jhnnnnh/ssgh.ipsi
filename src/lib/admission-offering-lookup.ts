@@ -62,7 +62,9 @@ function buildMethodSummary(row: OfferingRow): string {
 }
 
 function minStandardText(row: OfferingRow): string {
-  return row.min_standard_applied === "Y" ? (row.min_standard_text ?? "") : "없음";
+  if (row.min_standard_applied === "Y") return row.min_standard_text ?? "";
+  // 확인되지 않은 값(null)을 "없음"으로 보여주지 않는다.
+  return row.min_standard_applied === "N" ? "없음" : "";
 }
 
 /** 단일 행을 그대로 하나의 후보(일괄전형 형태)로 보여준다 — 모양이 안 맞는 예외 케이스용. */
@@ -127,16 +129,38 @@ function altUniversity(university: string): string {
   return university.startsWith("국립") ? university.slice(2) : `국립${university}`;
 }
 
+/** 원서 카드는 가장 최근 학년도의 수시 모집요강만 쓴다. 자동완성 DB 함수도 같은 기준이다. */
+let latestYearPromise: Promise<number | null> | null = null;
+
+function latestOfferingYear(): Promise<number | null> {
+  latestYearPromise ??= (async () => {
+    const { data, error } = await createClient()
+      .from("admission_offerings")
+      .select("year")
+      .eq("admission_period", "수시")
+      .order("year", { ascending: false })
+      .limit(1);
+    // 일시적인 실패를 기억해 두면 새로고침 전까지 계속 비어 보인다.
+    if (error) latestYearPromise = null;
+    return data?.[0]?.year ?? null;
+  })();
+  return latestYearPromise;
+}
+
 async function fetchOfferingRowsExact(
   university: string,
   department: string,
   admissionType?: string,
   track?: string,
 ): Promise<OfferingRow[]> {
+  const year = await latestOfferingYear();
+  if (year === null) return [];
   const supabase = createClient();
   let query = supabase
     .from("admission_offerings")
     .select(OFFERING_COLUMNS)
+    .eq("admission_period", "수시")
+    .eq("year", year)
     .eq("university", university)
     .eq("department", department);
   if (admissionType != null) query = query.eq("admission_type", admissionType);

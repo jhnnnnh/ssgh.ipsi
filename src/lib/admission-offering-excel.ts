@@ -1,161 +1,124 @@
-import type ExcelJS from "exceljs";
+import { cleanFields, downloadTemplate, parseStandardSheet, RECRUITMENT_GROUPS, toNumber, validImportScope } from "@/lib/data-import-excel";
+import { QUICK_CATEGORY_OPTIONS } from "@/lib/wonseo-constants";
+import type { AdmissionOffering } from "@/lib/database.types";
 
-export class AdmissionOfferingParseError extends Error {}
+export const offeringColumns = {
+  year: "학년도", admission_period: "모집시기", university: "대학명", department: "모집단위",
+  track: "전형유형", admission_type: "전형명", recruitment_group: "모집군", admission_type_group: "전형구분",
+  plan_kind: "정원구분", field: "계열", field_detail: "상세계열", enrollment: "모집인원",
+  final_enrollment: "최종 모집인원", selection_model: "선발모형", method_text: "전형방법",
+  method_csat: "수능 비율", method_academic_quant: "학생부(정량) 비율", method_academic_qual: "학생부(정성) 비율",
+  method_interview: "면접 비율", method_essay: "논술 비율", method_practical: "실기 비율",
+  method_document: "서류 비율", method_stage1_score: "1단계성적 비율", method_etc: "기타 비율",
+  min_standard_applied: "수능최저 적용", min_standard_text: "수능최저 내용", csat_text: "수능 반영 방법",
+  eligibility: "지원자격", source: "출처", source_date: "자료 기준일",
+  original_university: "원본 대학명", original_department: "원본 모집단위", original_admission_type: "원본 전형명",
+} as const;
 
-export type ParsedOfferingRow = {
-  offering_code: string;
-  university: string;
-  department: string;
-  admission_type: string;
-  admission_type_group: string | null;
-  track: string;
-  plan_kind: string | null;
-  field: string | null;
-  field_detail: string | null;
-  enrollment: number | null;
-  selection_model: string;
-  method_text: string | null;
-  method_academic_quant: number | null;
-  method_academic_qual: number | null;
-  method_interview: number | null;
-  method_essay: number | null;
-  method_practical: number | null;
-  method_document: number | null;
-  method_stage1_score: number | null;
-  method_etc: number | null;
-  min_standard_applied: string | null;
-  min_standard_text: string | null;
-  raw: Record<string, unknown>;
-};
+export type ParsedOfferingRow = Omit<AdmissionOffering, "id" | "created_at" | "uploaded_at">;
 
-const SHEET_NAME = "전형데이터";
-
-/** 1부터 시작하는 열 번호 → 헤더 이름. 엑셀의 93개 열 순서 그대로. */
-const HEADERS = [
-  "식별 CODE", "No1", "대학명", "전형유형", "정원구분", "세부전형명", "중심전형", "계열", "상세계열",
-  "모집단위명", "소재지", "모집인원", "세부전공", "사정모형", "선발비율", "전형총점", "비율유형",
-  "전형방법", "학생부(정량)", "학생부 (정성)", "면접", "논술", "실기", "서류", "1단계성적", "기타",
-  "기타(서류)내역", "지원자격졸업년도", "지원자격", "학생부활용지표", "교과_반영학기", "학년별-1학년",
-  "학년별-2학년", "학년별-3학년", "학년별-1:2학년", "학년별-2:3학년", "학년별-1:2:3학년",
-  "학년별-1:3학년", "교과_비율", "비교과_비율", "비교과항목", "교과_등급점수_1등급",
-  "교과_등급점수_2등급", "교과_등급점수_3등급", "교과_등급점수_4등급", "교과_등급점수_5이내",
-  "교과_등급점수_6등급", "교과_등급점수_7등급", "교과_등급점수_8등급", "교과_등급점수_9등급",
-  "반영 교과(진로선택과목포함)", "진로선택과목 반영 방법", "학생부 특이사항", "비교내신_반영_졸업년도",
-  "최저학력기준_반영여부", "전영역 응시여부", "필수응시 과목", "탐구반영  방법", "제2외/한 대체여부",
-  "최저학력기준 내용", "현장원서접수_시작", "현장원서접수_종료", "인터넷원서접수_시작",
-  "인터넷원서접수_종료", "원서접수  마감시간", "논술시기_시작", "논술시기_종료", "면접시기_시작",
-  "면접시기_종료", "실기시기_시작", "실기시기_종료", "서류제출기한_종료", "합격자발표시기",
-  "기타_시작", "기타_종료", "기타내역", "논술 시작시간", "논술 출제유형(95)", "논술 문항수 및 분량(80)",
-  "논술 응시시간", "논술 평가방법", "면접 점수 반영/미반영", "면접 시작시간", "면접 유형",
-  "면접시 활용자료", "면접 진행방식", "면접 평가내용", "서류종류", "서류 평가요소", "학종_학업역량",
-  "학종_진로역량(전공적합성)", "학종_공동체역량(인성)", "학종_자기계발역량(자기주도성)",
+const required = ["university", "department", "track", "admission_type", "selection_model"] as const;
+const ratios = [
+  "method_csat", "method_academic_quant", "method_academic_qual", "method_interview", "method_essay",
+  "method_practical", "method_document", "method_stage1_score", "method_etc",
 ] as const;
 
-function cellToString(v: ExcelJS.CellValue): string | null {
-  if (v == null) return null;
-  if (v instanceof Date) return v.toISOString();
-  if (typeof v === "object") {
-    if ("result" in v) return v.result == null ? null : String(v.result);
-    if ("text" in v) return String((v as { text: unknown }).text);
-    if ("richText" in v) {
-      return (v as { richText: { text: string }[] }).richText.map((p) => p.text).join("");
-    }
-    return null;
-  }
-  const s = String(v).trim();
-  return s === "" ? null : s;
+function oneOf(value: string | null, allowed: readonly string[], label: string) {
+  if (!allowed.includes(value ?? "")) throw new Error(`${label}은 ${allowed.join(", ")} 중 하나로 입력해 주세요.`);
 }
 
-function cellToNumber(v: ExcelJS.CellValue): number | null {
-  if (typeof v === "number") return v;
-  const s = cellToString(v);
-  if (s == null) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
+function validDate(text: string) {
+  const date = new Date(`${text}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
-export type ParsedOfferingExcel = {
-  rows: ParsedOfferingRow[];
-  /** 같은 "식별 CODE"가 파일 안에서 두 번 이상 나온 행 수(마지막 값으로 대체됨). */
-  duplicateCodeCount: number;
-};
-
-/**
- * 이투스 "2027학년도 수시전형모음" 형식 엑셀에서 "전형데이터" 시트(93열)를 읽는다. 헤더
- * 순서가 하나라도 어긋나면 어느 열이 문제인지 구체적으로 알려주는 에러를 던진다. 식별
- * CODE가 파일 안에서 중복되면(원본 데이터 자체의 드문 오류) 마지막 행 값으로 통일해서
- * 업로드가 유니크 제약에 걸리지 않게 한다.
- */
-export async function parseAdmissionOfferingExcel(file: File): Promise<ParsedOfferingExcel> {
-  const ExcelJSLib = (await import("exceljs")).default;
-  const buffer = await file.arrayBuffer();
-  const workbook = new ExcelJSLib.Workbook();
-  await workbook.xlsx.load(buffer);
-
-  const sheet = workbook.getWorksheet(SHEET_NAME);
-  if (!sheet) {
-    throw new AdmissionOfferingParseError(`"${SHEET_NAME}" 시트를 찾을 수 없습니다. 파일 형식을 확인해 주세요.`);
+export function cleanOfferingRow(input: unknown): ParsedOfferingRow {
+  const text = cleanFields(input, offeringColumns);
+  const year = Number(text.year);
+  const period = text.admission_period;
+  if (!validImportScope(year, period)) throw new Error("학년도 또는 모집시기를 확인해 주세요.");
+  for (const key of required) {
+    if (!text[key]) throw new Error(`${offeringColumns[key]}은 필수입니다.`);
   }
-
-  const headerRow = sheet.getRow(1);
-  HEADERS.forEach((expected, i) => {
-    const got = cellToString(headerRow.getCell(i + 1).value);
-    if (got !== expected) {
-      throw new AdmissionOfferingParseError(
-        `"${SHEET_NAME}" 시트의 ${i + 1}번째 열이 "${expected}"이어야 하는데 "${got ?? "(비어 있음)"}"입니다. 컬럼 구성을 확인해 주세요.`,
-      );
-    }
-  });
-
-  const byCode = new Map<string, ParsedOfferingRow>();
-  let duplicateCodeCount = 0;
-  sheet.eachRow((row, rowNumber) => {
-    if (rowNumber === 1) return;
-
-    const raw: Record<string, unknown> = {};
-    HEADERS.forEach((header, i) => {
-      raw[header] = cellToString(row.getCell(i + 1).value);
-    });
-
-    const offering_code = cellToString(row.getCell(1).value);
-    const university = cellToString(row.getCell(3).value);
-    const department = cellToString(row.getCell(10).value);
-    const admission_type = cellToString(row.getCell(6).value);
-    const track = cellToString(row.getCell(7).value);
-    const selection_model = cellToString(row.getCell(14).value);
-    if (!offering_code || !university || !department || !admission_type || !track || !selection_model) return;
-
-    if (byCode.has(offering_code)) duplicateCodeCount++;
-    byCode.set(offering_code, {
-      offering_code,
-      university,
-      department,
-      admission_type,
-      admission_type_group: cellToString(row.getCell(4).value),
-      track,
-      plan_kind: cellToString(row.getCell(5).value),
-      field: cellToString(row.getCell(8).value),
-      field_detail: cellToString(row.getCell(9).value),
-      enrollment: cellToNumber(row.getCell(12).value),
-      selection_model,
-      method_text: cellToString(row.getCell(18).value),
-      method_academic_quant: cellToNumber(row.getCell(19).value),
-      method_academic_qual: cellToNumber(row.getCell(20).value),
-      method_interview: cellToNumber(row.getCell(21).value),
-      method_essay: cellToNumber(row.getCell(22).value),
-      method_practical: cellToNumber(row.getCell(23).value),
-      method_document: cellToNumber(row.getCell(24).value),
-      method_stage1_score: cellToNumber(row.getCell(25).value),
-      method_etc: cellToNumber(row.getCell(26).value),
-      min_standard_applied: cellToString(row.getCell(55).value),
-      min_standard_text: cellToString(row.getCell(60).value),
-      raw,
-    });
-  });
-
-  if (byCode.size === 0) {
-    throw new AdmissionOfferingParseError("읽을 수 있는 데이터 행이 없습니다.");
+  // 원서 카드가 1단계·2단계 행을 짝지어 전형방법을 만들므로 값이 정확해야 한다.
+  oneOf(text.selection_model, ["일괄합산", "1단계", "2단계"], offeringColumns.selection_model);
+  if (text.plan_kind) oneOf(text.plan_kind, ["정원내", "정원외"], offeringColumns.plan_kind);
+  if (period === "정시") {
+    oneOf(text.recruitment_group, RECRUITMENT_GROUPS, "정시 모집군");
+  } else {
+    if (text.recruitment_group) throw new Error("수시 모집군은 빈칸으로 남겨 주세요.");
+    if (text.final_enrollment) throw new Error("최종 모집인원은 수시 이월을 반영한 정시 인원입니다. 수시는 빈칸으로 남겨 주세요.");
+    oneOf(text.track, QUICK_CATEGORY_OPTIONS, "수시 전형유형");
+    // 빈칸을 "최저 없음"으로 오해하지 않도록 수시는 적용 여부를 반드시 적는다.
+    oneOf(text.min_standard_applied, ["Y", "N"], offeringColumns.min_standard_applied);
   }
+  if (text.min_standard_applied) oneOf(text.min_standard_applied, ["Y", "N"], offeringColumns.min_standard_applied);
+  if (text.min_standard_applied === "Y" && !text.min_standard_text) throw new Error("수능최저를 적용하면 수능최저 내용도 적어 주세요.");
+  if (text.min_standard_applied !== "Y" && text.min_standard_text) throw new Error("수능최저 내용이 있으면 수능최저 적용을 Y로 적어 주세요.");
+  if (text.source_date && !validDate(text.source_date)) throw new Error("자료 기준일은 2026-12-31처럼 입력해 주세요.");
 
-  return { rows: Array.from(byCode.values()), duplicateCodeCount };
+  const row = {
+    ...text,
+    year,
+    admission_period: period,
+    enrollment: toNumber(text.enrollment, offeringColumns.enrollment, true),
+    final_enrollment: toNumber(text.final_enrollment, offeringColumns.final_enrollment, true),
+    ...Object.fromEntries(ratios.map((key) => [key, toNumber(text[key], offeringColumns[key])])),
+    raw: {},
+  } as Omit<ParsedOfferingRow, "offering_code">;
+  return { ...row, offering_code: offeringCode(row) };
+}
+
+/** 한 학년도·모집시기 안에서 모집요강 한 행을 가리키는 값. 이 조합이 같으면 중복이다. */
+function offeringCode(row: Omit<ParsedOfferingRow, "offering_code">) {
+  return [
+    row.university, row.department, row.track, row.admission_type, row.recruitment_group, row.plan_kind, row.selection_model,
+  ].map((part) => part ?? "").join("|");
+}
+
+export const offeringRowKey = (row: ParsedOfferingRow) => row.offering_code;
+
+export function parseAdmissionOfferingExcel(file: File) {
+  return parseStandardSheet({
+    file, sheetName: "모집요강 데이터", columns: offeringColumns, clean: cleanOfferingRow, key: offeringRowKey,
+    scope: (row) => ({ year: row.year, period: row.admission_period }),
+    duplicateMessage: "같은 대학·모집단위·전형유형·전형명·모집군·정원구분·선발모형이 중복됩니다.",
+  });
+}
+
+export function downloadOfferingTemplate() {
+  const base = { year: 2027, university: "예시대학교", department: "수학과", plan_kind: "정원내", source: "작성 예시용 가상 수치" };
+  const staged = { ...base, admission_period: "수시", track: "학생부종합", admission_type: "예시인재전형", enrollment: 10, min_standard_applied: "N" };
+  return downloadTemplate({
+    filename: "모집요강_표준양식.xlsx", sheetName: "모집요강 데이터", columns: offeringColumns,
+    examples: [
+      { ...base, admission_period: "수시", track: "학생부교과", admission_type: "교과우수전형", enrollment: 12,
+        selection_model: "일괄합산", method_text: "학생부100", method_academic_quant: 100,
+        min_standard_applied: "Y", min_standard_text: "국, 수, 영, 탐 중 2개 합 6" },
+      { ...staged, selection_model: "1단계", method_text: "서류100", method_document: 100 },
+      { ...staged, selection_model: "2단계", method_text: "1단계70+면접30", method_stage1_score: 70, method_interview: 30 },
+      { ...base, admission_period: "정시", track: "수능", admission_type: "일반전형", recruitment_group: "가군",
+        enrollment: 20, final_enrollment: 23, selection_model: "일괄합산", method_text: "수능100", method_csat: 100,
+        csat_text: "표준점수, 국30+수40+영10+탐20", source_date: "2026-12-31" },
+    ],
+    instructions: [
+      "원본 모집요강을 이 양식의 ‘모집요강 데이터’ 시트에 값으로 옮겨 주세요. 1행의 제목과 열 순서를 유지하세요.",
+      "한 파일에는 하나의 학년도와 모집시기만 넣으세요. 예시 시트의 가상 자료는 입력 시트에 포함하지 마세요. 예시처럼 수시와 정시를 한 파일에 섞으면 안 됩니다.",
+      "학년도·모집시기·대학명·모집단위·전형유형·전형명·선발모형은 필수입니다. 수시는 수능최저 적용, 정시는 모집군도 필수입니다.",
+      "수시 전형유형은 학생부교과·학생부종합·논술·실기 중 하나로 적으세요. 정시 모집군은 가군·나군·다군·군 구분 없음 중 확인된 값을 적고, 수시 모집군은 비워 두세요.",
+      "선발모형: 한 번에 뽑으면 ‘일괄합산’ 1행입니다. 단계별 전형이면 같은 이름으로 ‘1단계’와 ‘2단계’ 2행을 만드세요.",
+      "모집인원은 모집요강에 공고된 인원입니다. 최종 모집인원은 수시 이월을 반영해 다시 공고된 정시 인원만 적고, 공고 전이면 비워 두세요. 두 값을 섞지 마세요.",
+      "비율은 80처럼 숫자만 적으세요. 원본의 0은 0으로, 누락되거나 미공개인 값은 빈칸으로 남기세요. 원본에 없는 값을 계산·추정하지 마세요.",
+      "수능최저가 있으면 적용에 Y와 내용을, 없음이 확인되면 N을 적으세요. 확인되지 않은 항목은 N으로 두지 말고 사용자에게 알려 주세요.",
+      "정시 수능 반영 방법에는 반영 지표, 영역별 비율, 영어·한국사, 탐구 과목 수, 가산점을 원문대로 요약하세요.",
+      "출처와 자료 기준일(공고일 또는 정정일, 2026-12-31 형식)을 적으세요. 이름을 바꿨다면 원본 대학명·모집단위·전형명을 남기세요.",
+      "현재 자료의 이름 목록을 함께 받았다면 같은 대상임이 확인되는 경우만 그 표기를 이어 쓰세요. 캠퍼스·학년도·모집군·전형 내용이 다르면 이름만 보고 합치지 마세요.",
+      "동일 여부가 불확실한 항목은 원래 명칭을 유지하고 따로 보고하세요. 원본 행 수와 변환 행 수, 제외한 행과 이유를 대조해 사용자에게 알려 주세요.",
+      "앱에서 ‘전체 교체’는 해당 학년도·모집시기의 모집요강을 모두 바꿉니다. 일부 대학만 담았다면 ‘일부만 추가·수정’으로 올리도록 사용자에게 알려 주세요. 이때도 바꿀 전형은 바뀌지 않는 칸까지 모두 채우고, 단계별 전형은 1단계와 2단계를 함께 넣으세요. 빠진 칸과 단계는 기존 값이 지워집니다.",
+    ],
+    aliases: [
+      ["항목", "대학", "모집시기", "입결 쪽 표기 예시", "현재 모집요강의 표기 예시"],
+      ["대학명", "부경대", "수시", "국립부경대", "부경대"],
+    ],
+  });
 }

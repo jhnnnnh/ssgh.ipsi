@@ -285,6 +285,11 @@ export type AdmissionCutoff = {
   additional_pass: string | null;
   converted_50: string | null;
   converted_70: string | null;
+  source: string | null;
+  original_university: string | null;
+  original_department: string | null;
+  original_admission_type: string | null;
+  recruitment_group: string | null;
   max_score: string | null;
   grade_50: string | null;
   grade_70: string | null;
@@ -311,12 +316,15 @@ export type AdmissionCutModelRow = Omit<AdmissionCutModel, "competitionCorrectio
 };
 
 /**
- * 이투스 "OOOO학년도 수시전형모음" 엑셀의 "전형데이터" 시트(93열)를 저장한 전형정보.
- * 매년 전체관리자가 새 파일을 올리면 식별 CODE 기준으로 안전하게 교체된다. 실제로
- * 매칭·자동 채움에 쓰는 필드만 타입 있는 컬럼이고, 나머지 원본 열은 raw에 통째로 있다.
+ * 학년도·모집시기별 모집요강. 데이터 관리의 표준 양식으로 등록한다.
+ * 2027학년도 수시 최초 자료는 이투스 "전형데이터"(93열)에서 왔고 그 원본 열이 raw에 있다.
+ * 표준 양식으로 올린 행의 raw는 빈 객체다.
  */
 export type AdmissionOffering = {
   id: string;
+  year: number;
+  admission_period: string;
+  recruitment_group: string | null;
   offering_code: string;
   university: string;
   department: string;
@@ -339,6 +347,17 @@ export type AdmissionOffering = {
   method_etc: number | null;
   min_standard_applied: string | null;
   min_standard_text: string | null;
+  /** 수시 이월을 반영한 최종 모집인원(정시). enrollment는 모집요강에 공고된 인원이다. */
+  final_enrollment: number | null;
+  method_csat: number | null;
+  csat_text: string | null;
+  eligibility: string | null;
+  source: string | null;
+  /** 자료 기준일(공고·정정일), YYYY-MM-DD */
+  source_date: string | null;
+  original_university: string | null;
+  original_department: string | null;
+  original_admission_type: string | null;
   raw: Record<string, unknown>;
   uploaded_at: string;
   created_at: string;
@@ -473,18 +492,24 @@ export type Database = {
         Insert: AdmissionCutModelRow;
         Update: Partial<AdmissionCutModelRow>;
       } & NoRelationships;
+      data_import_chunks: {
+        Row: { dataset: string; batch_id: string; actor: string; part: number; rows: unknown[]; created_at: string };
+        Insert: Omit<Database["public"]["Tables"]["data_import_chunks"]["Row"], "created_at">;
+        Update: never;
+      } & NoRelationships;
+      data_import_history: {
+        Row: { id: string; dataset: string; year: number; period: string; filename: string; added_count: number; previous_count: number; merged: boolean; applied_at: string; restored_at: string | null };
+        Insert: never;
+        Update: never;
+      } & NoRelationships;
+      data_import_state: {
+        Row: { dataset: string; revision: string };
+        Insert: never;
+        Update: never;
+      } & NoRelationships;
       admission_offerings: {
         Row: AdmissionOffering;
-        Insert: Pick<
-          AdmissionOffering,
-          "offering_code" | "university" | "department" | "admission_type" | "track" | "selection_model" | "raw" | "uploaded_at"
-        > &
-          Partial<
-            Omit<
-              AdmissionOffering,
-              "offering_code" | "university" | "department" | "admission_type" | "track" | "selection_model" | "raw" | "uploaded_at" | "id"
-            >
-          > & { id?: string };
+        Insert: Omit<AdmissionOffering, "id" | "created_at">;
         Update: Partial<AdmissionOffering>;
       } & NoRelationships;
       admission_probability_saves: {
@@ -505,6 +530,23 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      apply_data_import: {
+        Args: { p_dataset: string; p_batch: string; p_actor: string; p_year: number; p_period: string; p_filename: string;
+          p_count: number; p_revision: string; p_model: AdmissionCutModelRow | null; p_merge: boolean };
+        Returns: number;
+      };
+      compare_data_import: {
+        Args: { p_dataset: string; p_batch: string; p_actor: string; p_year: number; p_period: string };
+        Returns: { university: string; added: number; replaced: number; replacing: number; cleared: number }[];
+      };
+      restore_data_import: {
+        Args: { p_dataset: string; p_batch: string };
+        Returns: undefined;
+      };
+      data_import_scopes: {
+        Args: { p_dataset: string };
+        Returns: { year: number; period: string; row_count: number }[];
+      };
       admin_wonseo_overview: {
         Args: Record<string, never>;
         Returns: AdminWonseoOverviewRow[];

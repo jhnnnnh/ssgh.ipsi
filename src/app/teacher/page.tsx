@@ -25,11 +25,9 @@ import { CutoffLookupTab } from "@/components/wonseo/CutoffLookupTab";
 import { RosterTab } from "@/components/teacher/RosterTab";
 import { TeacherCalendarTab } from "@/components/teacher/TeacherCalendarTab";
 import { TeacherManageTab } from "@/components/teacher/TeacherManageTab";
-import { AdmissionCutoffUploadTab } from "@/components/teacher/AdmissionCutoffUploadTab";
-import { AdmissionOfferingUploadTab } from "@/components/teacher/AdmissionOfferingUploadTab";
+import { DataManageTab } from "@/components/teacher/DataManageTab";
 import { AdmissionProbabilityTab } from "@/components/teacher/AdmissionProbabilityTab";
 import { GradeOverviewTab } from "@/components/teacher/GradeOverviewTab";
-import { SchoolResultsUploadTab } from "@/components/teacher/SchoolResultsUploadTab";
 import { ChangePasswordModal } from "@/components/teacher/ChangePasswordModal";
 import { ManualHelpModal } from "@/components/teacher/ManualHelpModal";
 import { formatClassLabel } from "@/lib/student-id";
@@ -335,13 +333,7 @@ function TeacherDashboard() {
           )}
           {tab === "gradeOverview" && isAdmin && <GradeOverviewTab />}
           {tab === "teachers" && isAdmin && <TeacherManageTab />}
-          {tab === "cutoffs" && isAdmin && (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
-              <AdmissionCutoffUploadTab />
-              <AdmissionOfferingUploadTab />
-              <SchoolResultsUploadTab />
-            </div>
-          )}
+          {tab === "cutoffs" && isAdmin && <DataManageTab />}
         </main>
 
         <footer className="app-footer">
