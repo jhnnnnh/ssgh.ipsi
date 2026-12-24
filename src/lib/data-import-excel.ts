@@ -13,7 +13,6 @@ export type ParsedImport<Row> = {
   notes?: string[];
 };
 
-export const RECRUITMENT_GROUPS: readonly string[] = ["가군", "나군", "다군", "군 구분 없음"];
 const MAX_ERRORS = 20;
 
 export function validImportScope(year: unknown, period: unknown): period is ImportPeriod {

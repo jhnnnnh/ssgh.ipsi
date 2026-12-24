@@ -38,7 +38,7 @@ const cards = [
   card("30201", { level: "하향", is_submitted: false }),
   card("99999", {}), // 명단에 없는 학생은 빠진다
 ];
-const base: WonseoListFilter = { query: "", levels: [], category: "", university: "", result: "", sort: "student" };
+const base: WonseoListFilter = { query: "", levels: [], category: "", university: "", group: "", result: "", sort: "student" };
 
 const all = buildWonseoListRows(roster, cards, "all");
 assert.deepEqual(

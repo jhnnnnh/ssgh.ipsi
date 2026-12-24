@@ -11,6 +11,8 @@ export type PickableCard = {
   category: string;
   sub_category: string | null;
   level: SupportLevel;
+  /** 정시 카드의 모집군. */
+  recruitment_group?: string | null;
 };
 
 /**
@@ -70,6 +72,7 @@ export function MyCardPickerModal<T extends PickableCard>({
                       </h4>
                       <p className="text-xs text-slate-500 flex items-center gap-1 truncate">
                         <FileText className="w-3 h-3 shrink-0" />
+                        {card.recruitment_group ? `${card.recruitment_group} · ` : ""}
                         {card.category}
                         {card.sub_category ? ` · ${card.sub_category}` : ""}
                       </p>

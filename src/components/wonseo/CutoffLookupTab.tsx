@@ -117,6 +117,7 @@ export function CutoffLookupTab({
       .from("wonseo_cards")
       .select("id, university, department, category, sub_category, level")
       .eq("student_id", effectiveStudentId)
+      .eq("admission_period", "수시")
       .order("sort_order", { ascending: true })
       .then(({ data }) => {
         if (active) setMyCards(data ?? []);

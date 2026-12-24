@@ -1,5 +1,5 @@
-import { cleanFields, downloadTemplate, parseStandardSheet, RECRUITMENT_GROUPS, toNumber, validImportScope } from "@/lib/data-import-excel";
-import { QUICK_CATEGORY_OPTIONS } from "@/lib/wonseo-constants";
+import { cleanFields, downloadTemplate, parseStandardSheet, toNumber, validImportScope } from "@/lib/data-import-excel";
+import { QUICK_CATEGORY_OPTIONS, RECRUITMENT_GROUPS } from "@/lib/wonseo-constants";
 import type { AdmissionOffering } from "@/lib/database.types";
 
 export const offeringColumns = {

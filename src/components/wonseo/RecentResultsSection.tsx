@@ -8,11 +8,19 @@ import type { RecentResultYear } from "@/lib/database.types";
  * 지금은 목록 상단의 전체 on/off 버튼(WonseoTab/WonseoManageTab)이 모든 카드에 똑같이
  * 적용한다. 실제 입력/수정은 카드 수정 모달에서 이뤄진다.
  */
-export function RecentResultsSection({ years, open }: { years: RecentResultYear[]; open: boolean }) {
+export function RecentResultsSection({
+  years,
+  open,
+  jeongsi,
+}: {
+  years: RecentResultYear[];
+  open: boolean;
+  jeongsi?: boolean;
+}) {
   if (!open) return null;
   return (
     <div className="border-t border-slate-100 pt-3">
-      <RecentResultsTable years={years} />
+      <RecentResultsTable years={years} jeongsi={jeongsi} />
     </div>
   );
 }

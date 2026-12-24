@@ -1,15 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEndEvent } from "@dnd-kit/core";
 import { arrayMove } from "@dnd-kit/sortable";
 import { createClient } from "@/lib/supabase/client";
 import {
   UNGROUPED_SECTION_ID,
   buildCardSections,
+  buildJeongsiSections,
+  computeJeongsiRankLabels,
   computeSectionRankLabels,
 } from "@/lib/wonseo-rank";
-import type { ScheduleEvent, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
+import type { AdmissionMode, ScheduleEvent, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
 import type { CardResult } from "@/lib/wonseo-result";
 
 /** 빈 구역에도 카드를 끌어다 놓을 수 있게 구역마다 두는 드롭 영역의 id 접두어. */
@@ -24,6 +26,8 @@ type ConfirmOptions = {
 type UseWonseoCardsOptions = {
   /** 학생 화면은 본인 학번, 교사 화면은 선택한 학생의 학번을 넘긴다. */
   studentId: string;
+  /** 이 모집시기의 카드만 읽고 정렬한다. 수시와 정시의 순서는 서로 영향을 주지 않는다. */
+  mode: AdmissionMode;
   /** 미분류 카드가 지망 번호를 받는지(학생별). */
   ungroupedRanked: boolean;
   setUngroupedRanked: (enabled: boolean) => void;
@@ -39,6 +43,7 @@ type UseWonseoCardsOptions = {
  */
 export function useWonseoCards({
   studentId,
+  mode,
   ungroupedRanked,
   setUngroupedRanked,
   confirm,
@@ -46,10 +51,17 @@ export function useWonseoCards({
   onSuccess,
 }: UseWonseoCardsOptions) {
   const supabase = useMemo(() => createClient(), []);
-  const [cards, setCards] = useState<WonseoCard[]>([]);
+  const [loadedCards, setCards] = useState<WonseoCard[]>([]);
+  // 학생이나 모드를 바꾼 직후 이전 목록이 잠깐이라도 섞여 보이지 않게 지금 조건의 카드만 쓴다.
+  const cards = useMemo(
+    () => loadedCards.filter((c) => c.student_id === studentId && c.admission_period === mode),
+    [loadedCards, mode, studentId],
+  );
+  const latestRequest = useRef(0);
   const [groups, setGroups] = useState<WonseoCardGroup[]>([]);
 
   const reloadCards = useCallback(async () => {
+    const request = ++latestRequest.current;
     if (!studentId) {
       setCards([]);
       setGroups([]);
@@ -60,6 +72,7 @@ export function useWonseoCards({
         .from("wonseo_cards")
         .select("*")
         .eq("student_id", studentId)
+        .eq("admission_period", mode)
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: true }),
       supabase
@@ -69,12 +82,20 @@ export function useWonseoCards({
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: true }),
     ]);
+    // 늦게 도착한 이전 요청이 지금 목록을 덮지 않게 한다.
+    if (request !== latestRequest.current) return;
     setCards(data ?? []);
     setGroups(groupData ?? []);
-  }, [studentId, supabase]);
+  }, [mode, studentId, supabase]);
 
-  const sections = useMemo(() => buildCardSections(cards, groups, ungroupedRanked), [cards, groups, ungroupedRanked]);
-  const rankLabels = useMemo(() => computeSectionRankLabels(sections), [sections]);
+  const sections = useMemo(
+    () => (mode === "정시" ? buildJeongsiSections(cards) : buildCardSections(cards, groups, ungroupedRanked)),
+    [cards, groups, mode, ungroupedRanked],
+  );
+  const rankLabels = useMemo(
+    () => (mode === "정시" ? computeJeongsiRankLabels(sections) : computeSectionRankLabels(sections)),
+    [mode, sections],
+  );
 
   /** 화면 구역 순서를 그대로 펼쳐 sort_order·group_id를 다시 매기고, 바뀐 카드만 저장한다. */
   const saveSectionLayout = useCallback(
@@ -82,7 +103,8 @@ export function useWonseoCards({
       const flattened = nextSections.flatMap((section) =>
         section.cards.map((card) => ({
           ...card,
-          group_id: section.id === UNGROUPED_SECTION_ID ? null : section.id,
+          // 정시 구역은 모집군이라 그룹이 없다.
+          group_id: mode === "정시" || section.id === UNGROUPED_SECTION_ID ? null : section.id,
         })),
       );
       const next = flattened.map((card, index) => ({ ...card, sort_order: index }));
@@ -107,7 +129,7 @@ export function useWonseoCards({
         await reloadCards();
       }
     },
-    [cards, onError, reloadCards, supabase],
+    [cards, mode, onError, reloadCards, supabase],
   );
 
   useEffect(() => {
@@ -164,6 +186,10 @@ export function useWonseoCards({
         ? sections.find((s) => s.id === overId.slice(SECTION_DROPPABLE_PREFIX.length))
         : sections.find((s) => s.cards.some((c) => c.id === overId));
       if (!fromSection || !toSection) return;
+      if (mode === "정시" && fromSection !== toSection) {
+        onError("모집군은 대학이 정한 값이라 끌어서 바꿀 수 없어요. 카드 수정에서 바꿔 주세요.");
+        return;
+      }
 
       const nextSections = sections.map((s) => ({ id: s.id, cards: [...s.cards] }));
       const from = nextSections.find((s) => s.id === fromSection.id)!;
@@ -182,7 +208,7 @@ export function useWonseoCards({
       }
       await saveSectionLayout(nextSections);
     },
-    [saveSectionLayout, sections],
+    [mode, onError, saveSectionLayout, sections],
   );
 
   /** 카드 메뉴의 "그룹 이동": 대상 구역 맨 끝으로 옮긴다(휴대폰에서 드래그 대신 쓴다). */

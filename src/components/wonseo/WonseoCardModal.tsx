@@ -22,6 +22,13 @@ import {
   type MergedOffering,
 } from "@/lib/admission-offering-lookup";
 import { emptyResultYear } from "@/components/wonseo/RecentResultsTable";
+import {
+  fetchJeongsiCutoffs,
+  listJeongsiUniversities,
+  pickJeongsiResultYears,
+  searchJeongsiDepartments,
+  searchJeongsiUniversities,
+} from "@/lib/jeongsi-lookup";
 import { buildStoragePath, deleteWonseoImageFile, uploadWonseoImage } from "@/lib/wonseo-storage";
 import {
   prefetchUniversities,
@@ -30,14 +37,18 @@ import {
   searchUniversities,
 } from "@/lib/admission-offering-autocomplete";
 import {
+  JEONGSI_CATEGORY_OPTIONS,
   LEVEL_OPTIONS,
   LEVEL_TOGGLE_STYLE,
   QUICK_CATEGORY_OPTIONS,
+  RECRUITMENT_GROUPS,
 } from "@/lib/wonseo-constants";
 import { cn } from "@/lib/cn";
 import type {
+  AdmissionMode,
   ApplicationCategory,
   RecentResultYear,
+  RecruitmentGroup,
   SelectionMode,
   SupportLevel,
   WonseoCard,
@@ -46,6 +57,8 @@ import type {
 
 interface FormState {
   rank: string;
+  /** 정시만 쓴다. */
+  recruitmentGroup: RecruitmentGroup | null;
   level: SupportLevel;
   university: string;
   department: string;
@@ -64,6 +77,7 @@ interface FormState {
 
 const EMPTY_FORM: FormState = {
   rank: "",
+  recruitmentGroup: null,
   level: "적정",
   university: "",
   department: "",
@@ -80,14 +94,17 @@ const EMPTY_FORM: FormState = {
   recentResults: [],
 };
 
-function defaultRecentResultYears(): RecentResultYear[] {
-  const thisYear = new Date().getFullYear();
+function defaultRecentResultYears(jeongsi: boolean): RecentResultYear[] {
+  const now = new Date();
+  // 정시는 해를 넘겨 1~2월까지 이어진다. 그때도 지난 입결의 첫 해는 바로 앞 학년도다.
+  const thisYear = now.getFullYear() - (jeongsi && now.getMonth() < 2 ? 1 : 0);
   return [thisYear, thisYear - 1, thisYear - 2].map((y) => emptyResultYear(String(y)));
 }
 
 function cardToForm(card: WonseoCard): FormState {
   return {
     rank: card.rank ?? "",
+    recruitmentGroup: card.recruitment_group,
     level: card.level,
     university: card.university ?? "",
     department: card.department ?? "",
@@ -109,6 +126,7 @@ export function WonseoCardModal({
   open,
   onClose,
   studentId,
+  mode,
   editingCard,
   nextSortOrder,
   onSaved,
@@ -116,17 +134,21 @@ export function WonseoCardModal({
   open: boolean;
   onClose: () => void;
   studentId: string;
+  mode: AdmissionMode;
   editingCard: WonseoCard | null;
   nextSortOrder?: number;
   onSaved: () => void;
 }) {
   const showToast = useToast();
+  const jeongsi = mode === "정시";
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [existingImages, setExistingImages] = useState<WonseoImage[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [universityError, setUniversityError] = useState(false);
   const universityRef = useRef<HTMLInputElement>(null);
+  const [groupError, setGroupError] = useState(false);
+  const groupRef = useRef<HTMLDivElement>(null);
   const [importing, setImporting] = useState(false);
   const [offeringOptions, setOfferingOptions] = useState<MergedOffering[] | null>(null);
   const [cutoffCandidates, setCutoffCandidates] = useState<CutoffCandidatePreview[] | null>(null);
@@ -135,15 +157,21 @@ export function WonseoCardModal({
 
   useEffect(() => {
     if (!open) return;
-    prefetchUniversities();
+    if (jeongsi) void listJeongsiUniversities().catch(() => {});
+    else prefetchUniversities();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setForm(
       editingCard
         ? cardToForm(editingCard)
-        : { ...EMPTY_FORM, recentResults: defaultRecentResultYears() },
+        : {
+            ...EMPTY_FORM,
+            category: jeongsi ? "수능" : EMPTY_FORM.category,
+            recentResults: defaultRecentResultYears(jeongsi),
+          },
     );
     setNewFiles([]);
     setUniversityError(false);
+    setGroupError(false);
     setCutoffSourceNote(null);
     if (editingCard) {
       const supabase = createClient();
@@ -155,7 +183,7 @@ export function WonseoCardModal({
     } else {
       setExistingImages([]);
     }
-  }, [open, editingCard]);
+  }, [open, editingCard, jeongsi]);
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -172,17 +200,34 @@ export function WonseoCardModal({
   async function applyOffering(university: string, department: string, offering: MergedOffering) {
     setForm((f) => ({
       ...f,
+      recruitmentGroup: offering.recruitmentGroup ?? f.recruitmentGroup,
       subCategory: offering.admissionType || f.subCategory,
       category: offering.track || f.category,
-      enrollment: offering.enrollment != null ? String(offering.enrollment) : f.enrollment,
-      minStandard: offering.minStandard || f.minStandard,
+      // 정시는 수시 이월을 반영한 최종 인원이 있으면 그 값을 쓴다.
+      enrollment: String(offering.finalEnrollment ?? offering.enrollment ?? f.enrollment),
+      // 정시는 최저가 없는 전형이 대부분이라 '없음'은 채우지 않는다(칸 자체를 숨긴다).
+      minStandard: (jeongsi && offering.minStandard === "없음" ? "" : offering.minStandard) || f.minStandard,
       selectionMode: offering.selectionMode,
       stageSingle: offering.selectionMode === "single" ? offering.methodSingle || f.stageSingle : f.stageSingle,
       stage1: offering.selectionMode === "multi" ? offering.methodStage1 || f.stage1 : f.stage1,
       stage2: offering.selectionMode === "multi" ? offering.methodStage2 || f.stage2 : f.stage2,
     }));
+    if (offering.recruitmentGroup) setGroupError(false);
     setOfferingOptions(null);
     showToast(`${offering.admissionType} 전형 정보를 불러옵니다.`, "success");
+
+    if (jeongsi) {
+      const rows = await fetchJeongsiCutoffs(university, department).catch(() => []);
+      const picked = pickJeongsiResultYears(rows, offering.admissionType, offering.recruitmentGroup);
+      if (picked.length > 0) {
+        setForm((f) => {
+          const byYear = new Map(f.recentResults.map((y) => [y.year, y]));
+          for (const y of picked) byYear.set(y.year, { ...y, myPosition: byYear.get(y.year)?.myPosition ?? "" });
+          return { ...f, recentResults: [...byYear.values()].sort((a, b) => Number(b.year) - Number(a.year)) };
+        });
+      }
+      return;
+    }
 
     const years = await fetchRecentResultsBestEffort(
       university,
@@ -214,7 +259,7 @@ export function WonseoCardModal({
     const dept = department.trim();
     const type = admissionType.trim();
     if (!uni || !dept || !type) return;
-    const result = await findOfferingMatch(uni, dept, type);
+    const result = await findOfferingMatch(uni, dept, type, mode);
     if (result.kind === "none") {
       showToast("일치하는 전형 정보를 찾을 수 없습니다. 직접 입력해주세요.", "error");
       return;
@@ -227,7 +272,12 @@ export function WonseoCardModal({
    * 전부 훑어서 확인 모달에 띄운다(하나뿐이어도 확인 모달을 거친다).
    */
   async function browseOfferings(university: string, department: string) {
-    const candidates = await listOfferingCandidates(university, department, trackForOffering(form.category));
+    const candidates = await listOfferingCandidates(
+      university,
+      department,
+      jeongsi ? undefined : trackForOffering(form.category),
+      mode,
+    );
     presentOfferingOptions(candidates);
   }
 
@@ -296,7 +346,10 @@ export function WonseoCardModal({
     showToast(`${candidate.university} ${candidate.department} 입결을 참고용으로 불러옵니다.`, "success");
   }
 
-  const isCustomCategory = !(QUICK_CATEGORY_OPTIONS as readonly string[]).includes(form.category);
+  const categoryOptions: readonly string[] = jeongsi ? JEONGSI_CATEGORY_OPTIONS : QUICK_CATEGORY_OPTIONS;
+  const isCustomCategory = !categoryOptions.includes(form.category);
+
+  const filledFields = jeongsi ? "모집군·전형방법·모집인원" : "전형방법·수능최저학력기준·모집인원";
 
   async function handleRemoveExistingImage(img: WonseoImage) {
     const supabase = createClient();
@@ -320,11 +373,19 @@ export function WonseoCardModal({
       return;
     }
     setUniversityError(false);
+    if (jeongsi && !form.recruitmentGroup) {
+      setGroupError(true);
+      showToast("모집군을 골라 주세요.", "error");
+      groupRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     setSaving(true);
     const supabase = createClient();
 
     const payload = {
       student_id: studentId,
+      admission_period: mode,
+      recruitment_group: jeongsi ? form.recruitmentGroup : null,
       rank: form.rank.trim() || null,
       level: form.level,
       university: form.university.trim(),
@@ -390,7 +451,7 @@ export function WonseoCardModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={editingCard ? "수시 원서 카드 수정" : "수시 원서 카드 등록"}
+      title={`${mode} 원서 카드 ${editingCard ? "수정" : "등록"}`}
       icon={<GraduationCap className="w-4 h-4 text-indigo-600" />}
       footer={
         <>
@@ -411,15 +472,46 @@ export function WonseoCardModal({
       }
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="block font-bold text-slate-700 mb-1">지망 순위</label>
-          <input
-            value={form.rank}
-            onChange={(e) => set("rank", e.target.value)}
-            placeholder="예: 1지망"
-            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          />
-        </div>
+        {jeongsi ? (
+          <div ref={groupRef} role="group" aria-label="모집군">
+            <span className="block font-bold text-slate-700 mb-1">
+              모집군 {groupError && <span className="text-rose-500">(필수)</span>}
+            </span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {RECRUITMENT_GROUPS.map((group) => (
+                <button
+                  key={group}
+                  type="button"
+                  aria-pressed={form.recruitmentGroup === group}
+                  title={group === "군 구분 없음" ? "전문대·산업대처럼 군이 없는 모집" : undefined}
+                  onClick={() => {
+                    set("recruitmentGroup", group);
+                    setGroupError(false);
+                  }}
+                  className={cn(
+                    "py-2 rounded-xl border font-bold transition",
+                    form.recruitmentGroup === group
+                      ? "bg-indigo-600 text-white border-indigo-600"
+                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50",
+                    groupError && "border-rose-400",
+                  )}
+                >
+                  {group === "군 구분 없음" ? "없음" : group}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">지망 순위</label>
+            <input
+              value={form.rank}
+              onChange={(e) => set("rank", e.target.value)}
+              placeholder="예: 1지망"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+        )}
         <div>
           <label className="block font-bold text-slate-700 mb-1">지원 정도</label>
           <div className="grid grid-cols-4 gap-1.5">
@@ -455,7 +547,7 @@ export function WonseoCardModal({
               set("university", v);
               if (universityError) setUniversityError(false);
             }}
-            onSearch={searchUniversities}
+            onSearch={jeongsi ? searchJeongsiUniversities : searchUniversities}
             placeholder="OO대학교"
             className={cn(
               "w-full bg-slate-50 border rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus:outline-none focus:ring-2",
@@ -470,7 +562,7 @@ export function WonseoCardModal({
           <AutocompleteInput
             value={form.department}
             onChange={(v) => set("department", v)}
-            onSearch={(q) => searchDepartments(q, form.university)}
+            onSearch={(q) => (jeongsi ? searchJeongsiDepartments : searchDepartments)(q, form.university)}
             placeholder="OO학과 또는 OO학부"
             className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
@@ -481,7 +573,7 @@ export function WonseoCardModal({
         <div>
           <label className="block font-bold text-slate-700 mb-1">전형 유형</label>
           <div className="grid grid-cols-3 gap-1.5">
-            {QUICK_CATEGORY_OPTIONS.map((opt) => (
+            {categoryOptions.map((opt) => (
               <button
                 key={opt}
                 type="button"
@@ -526,7 +618,16 @@ export function WonseoCardModal({
             onChange={(v) => set("subCategory", v)}
             onSearch={
               form.university.trim()
-                ? (q) =>
+                ? jeongsi
+                  ? async (q) =>
+                      [
+                        ...new Set(
+                          (await listOfferingCandidates(form.university.trim(), form.department.trim(), undefined, mode))
+                            .map((o) => o.admissionType)
+                            .filter((t) => t.includes(q.trim())),
+                        ),
+                      ].map((t) => ({ value: t, label: t }))
+                  : (q) =>
                     searchAdmissionTypes(
                       q,
                       form.university,
@@ -536,7 +637,7 @@ export function WonseoCardModal({
                 : undefined
             }
             revealOnFocus
-            placeholder="예: 지역균형전형 / 일반전형"
+            placeholder={jeongsi ? "예: 일반전형" : "예: 지역균형전형 / 일반전형"}
             className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
@@ -581,7 +682,7 @@ export function WonseoCardModal({
           <input
             value={form.stageSingle}
             onChange={(e) => set("stageSingle", e.target.value)}
-            placeholder="예: 서류 100% 또는 교과 100%"
+            placeholder={jeongsi ? "예: 수능 100%" : "예: 서류 100% 또는 교과 100%"}
             className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         ) : (
@@ -591,7 +692,7 @@ export function WonseoCardModal({
               <input
                 value={form.stage1}
                 onChange={(e) => set("stage1", e.target.value)}
-                placeholder="예: 서류 100% (3배수)"
+                placeholder={jeongsi ? "예: 수능 100% (3배수)" : "예: 서류 100% (3배수)"}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -608,17 +709,19 @@ export function WonseoCardModal({
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label className="block font-bold text-slate-700 mb-1">수능 최저학력기준</label>
-          <textarea
-            value={form.minStandard}
-            onChange={(e) => set("minStandard", e.target.value)}
-            rows={2}
-            placeholder="2합5 / 없음"
-            className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
-          />
-        </div>
+      <div className={cn("grid grid-cols-1 gap-3", jeongsi && !form.minStandard ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+        {(!jeongsi || form.minStandard) && (
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">수능 최저학력기준</label>
+            <textarea
+              value={form.minStandard}
+              onChange={(e) => set("minStandard", e.target.value)}
+              rows={2}
+              placeholder="2합5 / 없음"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+            />
+          </div>
+        )}
         <div>
           <label className="block font-bold text-slate-700 mb-1">모집인원</label>
           <input
@@ -630,11 +733,11 @@ export function WonseoCardModal({
           />
         </div>
         <div>
-          <label className="block font-bold text-slate-700 mb-1">대학별 산출 등급</label>
+          <label className="block font-bold text-slate-700 mb-1">{jeongsi ? "나의 환산점수" : "대학별 산출 등급"}</label>
           <input
             value={form.calculatedGrade}
             onChange={(e) => set("calculatedGrade", e.target.value)}
-            placeholder="1.00 또는 970점"
+            placeholder={jeongsi ? "예: 843.6" : "1.00 또는 970점"}
             className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
@@ -642,8 +745,9 @@ export function WonseoCardModal({
 
       <RecentResultsEditor
         years={form.recentResults}
+        jeongsi={jeongsi}
         onChange={(next) => set("recentResults", next)}
-        onFindSimilar={findSimilarCutoffs}
+        onFindSimilar={jeongsi ? undefined : findSimilarCutoffs}
         findingSimilar={findingSimilarCutoffs}
         sourceNote={cutoffSourceNote}
       />
@@ -663,8 +767,8 @@ export function WonseoCardModal({
         </p>
         <p className="text-xs text-slate-400">
           {offeringOptions && offeringOptions.length > 1
-            ? "입력한 대학·모집단위에 전형이 여러 개 있어요. 지원하는 전형을 선택하면 전형방법·수능최저학력기준·모집인원과 최근 입결이 함께 채워져요."
-            : "아래 내용으로 전형방법·수능최저학력기준·모집인원과 최근 입결을 채울게요. 맞으면 선택해 주세요."}
+            ? `입력한 대학·모집단위에 전형이 여러 개 있어요. 지원하는 전형을 선택하면 ${filledFields}과 최근 입결이 함께 채워져요.`
+            : `아래 내용으로 ${filledFields}과 최근 입결을 채울게요. 맞으면 선택해 주세요.`}
         </p>
         <div className="space-y-1.5 max-h-64 overflow-y-auto">
           {offeringOptions?.map((opt, i) => (
@@ -675,10 +779,16 @@ export function WonseoCardModal({
               className="w-full flex items-center justify-between gap-2 text-left px-3 py-2 bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 rounded-xl transition"
             >
               <div>
-                <div className="font-bold text-slate-800">{opt.admissionType}</div>
+                <div className="font-bold text-slate-800">
+                  {opt.recruitmentGroup && `${opt.recruitmentGroup} · `}
+                  {opt.admissionType}
+                  {opt.recruitmentGroup && opt.planKind && ` (${opt.planKind})`}
+                </div>
                 <div className="text-slate-400 text-xs mt-0.5">
                   {opt.track} · {opt.methodSingle || `${opt.methodStage1} → ${opt.methodStage2}`} · 모집{" "}
-                  {opt.enrollment ?? "-"}명
+                  {opt.finalEnrollment != null
+                    ? `최종 ${opt.finalEnrollment}명 (공고 ${opt.enrollment ?? "-"}명)`
+                    : `${opt.enrollment ?? "-"}명`}
                 </div>
               </div>
               <span className="shrink-0 text-xs font-bold text-indigo-600">확인</span>

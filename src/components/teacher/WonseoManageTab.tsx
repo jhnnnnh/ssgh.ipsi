@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FileSpreadsheet, GraduationCap, Layers, LayoutGrid, Star, Table2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/client";
@@ -9,6 +9,7 @@ import { useConfirm } from "@/components/providers/ConfirmProvider";
 import { useUngroupedRanked } from "@/lib/hooks/useUngroupedRanked";
 import { useWonseoCards } from "@/lib/hooks/useWonseoCards";
 import { Card } from "@/components/ui/Card";
+import { CsatScoresButton } from "@/components/wonseo/CsatScoresButton";
 import { WonseoCardModal } from "@/components/wonseo/WonseoCardModal";
 import { WonseoCardBoard } from "@/components/wonseo/WonseoCardBoard";
 import {
@@ -23,11 +24,11 @@ import { WonseoTableView } from "@/components/teacher/WonseoTableView";
 import { WonseoListView } from "@/components/teacher/WonseoListView";
 import { exportWonseoExcel, exportWonseoListExcel } from "@/lib/wonseo-excel";
 import type { WonseoListRow, WonseoListSort } from "@/lib/wonseo-table-data";
-import type { Roster, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, WonseoCard } from "@/lib/database.types";
 
 type ViewMode = "cards" | "table" | "submittedTable";
 
-export function WonseoManageTab({ roster }: { roster: Roster[] }) {
+export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: AdmissionMode }) {
   const showToast = useToast();
   const confirm = useConfirm();
   const [selectedStudentId, setSelectedStudentId] = useState("");
@@ -41,7 +42,9 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
     rows: [],
     sort: "student",
   });
-  const [allCards, setAllCards] = useState<WonseoCard[]>([]);
+  const [loadedCards, setAllCards] = useState<WonseoCard[]>([]);
+  // 모드를 바꾼 직후 새 목록이 오기 전에도 수시와 정시가 섞여 보이지 않게 한다.
+  const allCards = useMemo(() => loadedCards.filter((c) => c.admission_period === mode), [loadedCards, mode]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<WonseoCard | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -73,6 +76,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
     toggleUngroupedRanked,
   } = useWonseoCards({
     studentId: selectedStudentId,
+    mode,
     ungroupedRanked,
     setUngroupedRanked,
     confirm,
@@ -80,9 +84,19 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
     onSuccess: (message) => showToast(message, "success"),
   });
 
+  /** 지금 반·모드의 카드만 읽는다. 전체관리자는 전교생 카드를 볼 수 있어 거르지 않으면 한 번에 읽는 한도를 넘는다. */
+  const fetchClassCards = () =>
+    supabase
+      .from("wonseo_cards")
+      .select("*")
+      .eq("admission_period", mode)
+      .in("student_id", roster.map((r) => r.student_id));
+
+  const latestRequest = useRef(0);
   const reloadAll = async () => {
-    const { data } = await supabase.from("wonseo_cards").select("*");
-    setAllCards(data ?? []);
+    const request = ++latestRequest.current;
+    const { data } = await fetchClassCards();
+    if (request === latestRequest.current) setAllCards(data ?? []);
   };
 
   /** 표 칸에서 고친 값을 화면에 먼저 반영하고 DB에 저장한다. 실패하면 DB 값으로 되돌린다. */
@@ -102,14 +116,13 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
 
   useEffect(() => {
     if (viewMode === "table" || viewMode === "submittedTable") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       reloadAll();
     } else {
       // 표에서 고친 값이 카드 화면에도 보이도록 돌아올 때 다시 읽는다.
       void reloadCards();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode]);
+  }, [viewMode, mode, roster]);
 
   function openCreate() {
     setEditingCard(null);
@@ -127,12 +140,12 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
         return;
       }
       setExporting(true);
-      await exportWonseoListExcel(roster, allCards, listShown.rows, variant, listShown.sort === "student");
+      await exportWonseoListExcel(roster, allCards, listShown.rows, variant, listShown.sort === "student", mode);
       setExporting(false);
       return;
     }
     setExporting(true);
-    const { data, error } = await supabase.from("wonseo_cards").select("*");
+    const { data, error } = await fetchClassCards();
     if (error || !data) {
       showToast("엑셀 데이터를 불러오지 못했습니다.", "error");
       setExporting(false);
@@ -144,7 +157,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
       setExporting(false);
       return;
     }
-    await exportWonseoExcel(roster, data, variant);
+    await exportWonseoExcel(roster, data, variant, mode);
     setExporting(false);
   }
 
@@ -215,6 +228,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
                     onToggle={() => setStudentView((v) => (v === "all" ? "submitted" : "all"))}
                   />
                 )}
+                {selectedStudentId && mode === "정시" && <CsatScoresButton studentId={selectedStudentId} />}
               </div>
               {selectedStudentId && (
                 <WonseoCardToolbar
@@ -243,6 +257,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
                 />
               ) : cards.length > 0 ? (
                 <WonseoCardBoard
+                  fixedSections={mode === "정시"}
                   sections={sections}
                   groups={groups}
                   rankLabels={rankLabels}
@@ -268,7 +283,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
               )
             ) : (
               <WonseoEmptyState icon={<GraduationCap className="w-6 h-6" />} title="학생을 선택해 주세요.">
-                상단에서 학생을 선택하면 해당 학생의 수시 원서 카드가 표시됩니다.
+                상단에서 학생을 선택하면 해당 학생의 {mode} 원서 카드가 표시됩니다.
               </WonseoEmptyState>
             )}
           </>
@@ -286,9 +301,15 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
               </button>
             </div>
             {tableLayout === "list" ? (
-              <WonseoListView roster={roster} cards={allCards} onPatch={patchCard} onShownChange={setListShown} />
+              <WonseoListView
+                roster={roster}
+                cards={allCards}
+                mode={mode}
+                onPatch={patchCard}
+                onShownChange={setListShown}
+              />
             ) : (
-              <WonseoTableView roster={roster} cards={allCards} onPatch={patchCard} />
+              <WonseoTableView roster={roster} cards={allCards} mode={mode} onPatch={patchCard} />
             )}
           </div>
         ) : (
@@ -308,6 +329,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
               <WonseoListView
                 roster={roster}
                 cards={allCards}
+                mode={mode}
                 variant="submitted"
                 onPatch={patchCard}
                 onShownChange={setListShown}
@@ -316,6 +338,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
               <WonseoTableView
                 roster={roster}
                 cards={allCards}
+                mode={mode}
                 variant="submitted"
                 onPatch={patchCard}
               />
@@ -330,6 +353,7 @@ export function WonseoManageTab({ roster }: { roster: Roster[] }) {
           open={modalOpen}
           onClose={() => setModalOpen(false)}
           studentId={selectedStudentId}
+          mode={mode}
           editingCard={editingCard}
           nextSortOrder={cards.length}
           onSaved={reloadCards}

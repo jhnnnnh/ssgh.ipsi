@@ -6,19 +6,23 @@ import { LEVEL_TABLE_CELL_STYLE } from "@/lib/wonseo-constants";
 import {
   WONSEO_SUBMITTED_TABLE_ROW_LABELS,
   WONSEO_TABLE_ROW_LABELS,
+  buildChoiceColumns,
   buildSubmittedWonseoTableData,
   buildWonseoTableData,
 } from "@/lib/wonseo-table-data";
-import type { Roster, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, WonseoCard } from "@/lib/database.types";
 
 export function WonseoTableView({
   roster,
   cards,
+  mode,
   variant = "all",
   onPatch,
 }: {
   roster: Roster[];
   cards: WonseoCard[];
+  /** 정시는 지망 대신 모집군별 열로 보여준다. */
+  mode: AdmissionMode;
   /** "submitted"면 접수 표시(is_submitted)된 카드만, 수험번호·일정 행을 더해 보여준다. */
   variant?: "all" | "submitted";
   /** 칸에서 바로 고친 값을 카드에 저장한다. */
@@ -29,7 +33,7 @@ export function WonseoTableView({
   const data = variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards);
   const { students } = data;
   // 탭마다 지망 칸 수가 달라 표 폭이 바뀌지 않도록 최소 6칸(수시 6회)으로 맞춘다.
-  const maxChoices = Math.max(data.maxChoices, 6);
+  const columns = buildChoiceColumns(students, mode, 6);
 
   if (students.length === 0) {
     return (
@@ -47,8 +51,8 @@ export function WonseoTableView({
         <colgroup>
           <col className="w-16" />
           <col className="w-16" />
-          {Array.from({ length: maxChoices }, (_, i) => (
-            <col key={i} className="w-[130px]" />
+          {columns.headers.map((h) => (
+            <col key={h} className="w-[130px]" />
           ))}
         </colgroup>
         <thead>
@@ -65,12 +69,12 @@ export function WonseoTableView({
                 {h}
               </th>
             ))}
-            {Array.from({ length: maxChoices }, (_, i) => (
+            {columns.headers.map((h) => (
               <th
-                key={i}
+                key={h}
                 className="bg-slate-900 text-white font-bold px-3 py-2.5 whitespace-nowrap sticky top-0"
               >
-                {i + 1}지망
+                {h}
               </th>
             ))}
           </tr>
@@ -80,7 +84,7 @@ export function WonseoTableView({
             <StudentRows
               key={student.studentId}
               student={student}
-              maxChoices={maxChoices}
+              cells={columns.cells(student.cards)}
               rowLabels={rowLabels}
               onPatch={onPatch}
             />
@@ -93,12 +97,12 @@ export function WonseoTableView({
 
 function StudentRows({
   student,
-  maxChoices,
+  cells,
   rowLabels,
   onPatch,
 }: {
   student: { studentId: string; name: string; cards: WonseoCard[] };
-  maxChoices: number;
+  cells: (WonseoCard | undefined)[];
   rowLabels: readonly string[];
   onPatch: PatchCard;
 }) {
@@ -117,8 +121,7 @@ function StudentRows({
           <td className="text-slate-500 font-bold px-3 py-2 whitespace-nowrap sticky left-16 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
             {label}
           </td>
-          {Array.from({ length: maxChoices }, (_, i) => {
-            const card = student.cards[i];
+          {cells.map((card, i) => {
             const isLevel = label === "지원정도" && card;
             return (
               <td

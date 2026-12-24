@@ -48,6 +48,8 @@ const pointerFirstCollision: CollisionDetection = (args) => {
 };
 
 type Props = {
+  /** 정시: 구역이 모집군이라 그룹 만들기·이름·순서·지망 번호 스위치와 그룹 이동 메뉴를 숨긴다. */
+  fixedSections?: boolean;
   sections: WonseoCardSection[];
   groups: WonseoCardGroup[];
   rankLabels: Map<string, string>;
@@ -73,6 +75,7 @@ type Props = {
  * "그룹 이동" 메뉴로 다른 그룹에 옮긴다. 그룹을 하나도 안 만들었으면 예전처럼 카드만 보인다.
  */
 export function WonseoCardBoard({
+  fixedSections = false,
   sections,
   groups,
   rankLabels,
@@ -104,7 +107,7 @@ export function WonseoCardBoard({
   );
   const indexById = new Map(allCards.map((c, i) => [c.id, i]));
   const activeCard = allCards.find((c) => c.id === activeId) ?? null;
-  const hasGroups = groups.length > 0;
+  const hasGroups = fixedSections || groups.length > 0;
   const orderedGroups = sections.filter((s) => s.group).map((s) => s.group!);
 
   const sensors = useSensors(
@@ -151,7 +154,7 @@ export function WonseoCardBoard({
         isSubmitted={card.is_submitted}
         onToggleSubmitted={() => onToggleSubmitted(card)}
         extraActions={
-          hasGroups ? (
+          hasGroups && !fixedSections ? (
             <CardGroupMenu
               currentGroupId={card.group_id}
               groups={orderedGroups}
@@ -220,6 +223,7 @@ export function WonseoCardBoard({
               )}
             >
               <SectionHeader
+                fixed={fixedSections}
                 section={section}
                 collapsed={isCollapsed}
                 onToggleCollapsed={() => toggleCollapsed(section.id)}
@@ -255,7 +259,7 @@ export function WonseoCardBoard({
         </DragOverlay>
       </DndContext>
 
-      {creating ? (
+      {fixedSections ? null : creating ? (
         <div className="flex items-center gap-2 rounded-2xl border border-indigo-200 bg-white p-2">
           <input
             autoFocus
@@ -328,6 +332,7 @@ function SectionShell({
 }
 
 function SectionHeader({
+  fixed,
   section,
   collapsed,
   onToggleCollapsed,
@@ -338,6 +343,7 @@ function SectionHeader({
   onMove,
   onDelete,
 }: {
+  fixed: boolean;
   section: WonseoCardSection;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -385,8 +391,8 @@ function SectionHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        <RankToggle ranked={section.ranked} onToggle={onToggleRanked} />
-        {group && (
+        {!fixed && <RankToggle ranked={section.ranked} onToggle={onToggleRanked} />}
+        {group && !fixed && (
           <>
           <button
             type="button"

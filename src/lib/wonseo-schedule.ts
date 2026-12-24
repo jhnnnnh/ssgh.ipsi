@@ -74,7 +74,7 @@ export async function findWonseoScheduleGroups({
 
   const { data: cards, error: cardsError } = await supabase
     .from("wonseo_cards")
-    .select("id, student_id, university, department, sub_category, schedule_events")
+    .select("id, student_id, university, department, sub_category, recruitment_group, schedule_events")
     .in("student_id", studentIds)
     .eq("is_submitted", true)
     .not("university", "is", null);
@@ -113,7 +113,10 @@ export async function findWonseoScheduleGroups({
       classNo: cls?.classNo ?? null,
       university: card.university,
       department: card.department,
-      subCategory: card.sub_category,
+      // 일정은 수시·정시 공통이라 정시 원서는 군을 함께 적어 구분한다.
+      subCategory: card.recruitment_group
+        ? [`정시 ${card.recruitment_group}`, card.sub_category].filter(Boolean).join(" · ")
+        : card.sub_category,
       items,
     });
   });

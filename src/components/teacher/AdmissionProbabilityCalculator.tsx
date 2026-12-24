@@ -80,6 +80,7 @@ async function fetchStudentCalculatorData(studentId: string): Promise<{
       .from("wonseo_cards")
       .select("id, university, department, category, sub_category, enrollment, recent_results, level, calculated_grade")
       .eq("student_id", studentId)
+      .eq("admission_period", "수시")
       .order("sort_order", { ascending: true }),
     supabase
       .from("admission_probability_saves")

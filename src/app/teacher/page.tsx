@@ -32,7 +32,10 @@ import { ChangePasswordModal } from "@/components/teacher/ChangePasswordModal";
 import { ManualHelpModal } from "@/components/teacher/ManualHelpModal";
 import { formatClassLabel } from "@/lib/student-id";
 import { useRoster } from "@/lib/hooks/useRoster";
+import { useAdmissionMode } from "@/lib/hooks/useAdmissionMode";
 import { useHashTab } from "@/lib/hooks/useHashTab";
+import { JeongsiLookupTab } from "@/components/wonseo/JeongsiLookupTab";
+import { JeongsiProbabilityNotice } from "@/components/wonseo/JeongsiProbabilityNotice";
 
 type TeacherTab =
   | "status"
@@ -90,10 +93,11 @@ function TeacherDashboard() {
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [togglingAdmin, setTogglingAdmin] = useState(false);
   const showToast = useToast();
+  const [mode, setMode] = useAdmissionMode();
 
   const tabs: TabItem[] = [
     { key: "status", label: "상담관리" },
-    { key: "wonseo", label: "수시원서" },
+    { key: "wonseo", label: `${mode}원서` },
     { key: "cutoffLookup", label: "대입정보" },
     { key: "admissionProbability", label: "합격률계산기" },
     { key: "calendar", label: "입시일정" },
@@ -149,6 +153,8 @@ function TeacherDashboard() {
       <a className="app-skip-link" href="#app-tab-panel">본문으로 건너뛰기</a>
       <DashboardHeader
         context={headerContext}
+        mode={mode}
+        onModeChange={setMode}
         items={tabs}
         active={tab}
         onChange={(key) => setTab(key as TeacherTab)}
@@ -324,9 +330,11 @@ function TeacherDashboard() {
           ) : (
             <>
               {tab === "status" && <StatusTab />}
-              {tab === "wonseo" && <WonseoManageTab roster={roster} />}
-              {tab === "cutoffLookup" && <CutoffLookupTab roster={roster} />}
-              {tab === "admissionProbability" && <AdmissionProbabilityTab roster={roster} />}
+              {tab === "wonseo" && <WonseoManageTab roster={roster} mode={mode} />}
+              {tab === "cutoffLookup" &&
+                (mode === "정시" ? <JeongsiLookupTab roster={roster} /> : <CutoffLookupTab roster={roster} />)}
+              {tab === "admissionProbability" &&
+                (mode === "정시" ? <JeongsiProbabilityNotice /> : <AdmissionProbabilityTab roster={roster} />)}
               {tab === "roster" && <RosterTab />}
               {tab === "calendar" && <TeacherCalendarTab />}
             </>

@@ -9,6 +9,15 @@ export const RESULT_ROWS: { key: keyof Omit<RecentResultYear, "year">; label: st
   { key: "myPosition", label: "나의 상대적 위치" },
 ];
 
+/** 정시 카드의 입결 표. 컷은 대학별 환산점수이고 군은 해마다 바뀔 수 있다. */
+export const JEONGSI_RESULT_ROWS: typeof RESULT_ROWS = RESULT_ROWS.flatMap((row) =>
+  row.key === "enrollment"
+    ? [{ key: "group" as const, label: "모집군" }, row]
+    : row.key === "cut50" || row.key === "cut70"
+      ? [{ ...row, label: `환산 ${row.label}` }]
+      : [row],
+);
+
 export function emptyResultYear(year: string): RecentResultYear {
   return {
     year,
@@ -22,7 +31,7 @@ export function emptyResultYear(year: string): RecentResultYear {
 }
 
 /** 읽기 전용 최근 입결 표 (학생/교사 카드 목록에서 조회용). */
-export function RecentResultsTable({ years }: { years: RecentResultYear[] }) {
+export function RecentResultsTable({ years, jeongsi = false }: { years: RecentResultYear[]; jeongsi?: boolean }) {
   if (years.length === 0) {
     return (
       <p className="text-xs text-slate-400 text-center py-3">
@@ -45,7 +54,7 @@ export function RecentResultsTable({ years }: { years: RecentResultYear[] }) {
           </tr>
         </thead>
         <tbody>
-          {RESULT_ROWS.map((row) => (
+          {(jeongsi ? JEONGSI_RESULT_ROWS : RESULT_ROWS).map((row) => (
             <tr key={row.key} className="border-t border-slate-100">
               <td className="text-slate-500 font-bold p-1.5 whitespace-nowrap sticky left-0 bg-white">
                 {row.label}

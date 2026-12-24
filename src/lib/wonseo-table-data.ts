@@ -1,6 +1,8 @@
 import { normalizeDateInput } from "@/lib/time";
 import { resultBadge, resultText, type ResultTone } from "@/lib/wonseo-result";
-import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
+import { groupOrder, submittedInOrder } from "@/lib/wonseo-rank";
+import { RECRUITMENT_GROUPS } from "@/lib/wonseo-constants";
+import type { AdmissionMode, Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
 export const WONSEO_TABLE_ROW_LABELS = ["지원정도", "지망대학", "학과", "전형유형", "세부전형명", "결과"] as const;
 
@@ -55,16 +57,54 @@ export type WonseoTableStudentRow = {
 };
 
 export type WonseoTableData = {
-  maxChoices: number;
   students: WonseoTableStudentRow[];
 };
 
-/** 수시 원서 표(엑셀/화면 공용)를 위해 학생별로 카드를 그룹핑·정렬한다. sortKey를 바꾸면
+/** 수시는 등록순, 정시는 카드 화면과 같은 군별 순서다. */
+function defaultSortKey(card: WonseoCard): string {
+  if (card.admission_period !== "정시") return card.created_at;
+  return `${groupOrder(card)} ${String(card.sort_order).padStart(6, "0")} ${card.created_at}`;
+}
+
+export type WonseoChoiceColumns = {
+  headers: string[];
+  /** headers와 같은 길이. 해당 원서가 없는 칸은 undefined. */
+  cells: (cards: WonseoCard[]) => (WonseoCard | undefined)[];
+};
+
+/**
+ * 학생별 표의 원서 열. 수시는 1지망부터 차례로, 정시는 가·나·다군 열에 그 군의 원서를 넣는다.
+ * 한 군에 후보가 여러 장인 학생이 있으면 그 군의 열을 늘린다(예: "가군 1", "가군 2").
+ */
+export function buildChoiceColumns(
+  students: WonseoTableStudentRow[],
+  mode: AdmissionMode,
+  minChoices = 1,
+): WonseoChoiceColumns {
+  if (mode === "수시") {
+    const count = Math.max(minChoices, ...students.map((s) => s.cards.length));
+    return {
+      headers: Array.from({ length: count }, (_, i) => `${i + 1}지망`),
+      cells: (cards) => Array.from({ length: count }, (_, i) => cards[i]),
+    };
+  }
+  const columns = RECRUITMENT_GROUPS.flatMap((group) => {
+    const max = Math.max(0, ...students.map((s) => s.cards.filter((c) => c.recruitment_group === group).length));
+    const count = group === "군 구분 없음" ? max : Math.max(1, max);
+    return Array.from({ length: count }, (_, i) => ({ group, i, header: count > 1 ? `${group} ${i + 1}` : group }));
+  });
+  return {
+    headers: columns.map((c) => c.header),
+    cells: (cards) => columns.map(({ group, i }) => cards.filter((c) => c.recruitment_group === group)[i]),
+  };
+}
+
+/** 원서 표(엑셀/화면 공용)를 위해 학생별로 카드를 그룹핑·정렬한다. sortKey를 바꾸면
  * "접수한 원서 보기"처럼 다른 기준(submitted_sort_order)으로도 재사용할 수 있다. */
 export function buildWonseoTableData(
   roster: Roster[],
   cards: WonseoCard[],
-  sortKey: (card: WonseoCard) => string | number = (c) => c.created_at,
+  sortKey: (card: WonseoCard) => string | number = defaultSortKey,
 ): WonseoTableData {
   const nameById = new Map(roster.map((r) => [r.student_id, r.name]));
   const byStudent = new Map<string, WonseoCard[]>();
@@ -82,10 +122,8 @@ export function buildWonseoTableData(
   }
 
   const studentIds = Array.from(byStudent.keys()).sort();
-  const maxChoices = Math.max(1, ...studentIds.map((id) => byStudent.get(id)!.length));
 
   return {
-    maxChoices,
     students: studentIds.map((id) => ({
       studentId: id,
       name: nameById.get(id) ?? "",
@@ -97,11 +135,9 @@ export function buildWonseoTableData(
 /** "접수한 원서 보기" 표 전용 — 접수 표시(is_submitted)된 카드만, "접수한 원서" 화면과 같은
  * 순서(submitted_sort_order)로 모은다. */
 export function buildSubmittedWonseoTableData(roster: Roster[], cards: WonseoCard[]): WonseoTableData {
-  return buildWonseoTableData(
-    roster,
-    cards.filter((c) => c.is_submitted),
-    (c) => c.submitted_sort_order,
-  );
+  const ordered = submittedInOrder(cards);
+  const position = new Map(ordered.map((c, i) => [c.id, i]));
+  return buildWonseoTableData(roster, ordered, (c) => position.get(c.id)!);
 }
 
 /** 교사 "전체 보기 / 접수한 원서 보기" 목록: 원서 1장 = 1줄. */
@@ -111,6 +147,8 @@ export type WonseoListRow = {
   name: string;
   /** 그 학생 안에서의 순서(1부터). 학생별 표의 "N지망" 칸과 같은 순서다. */
   rank: number;
+  /** 목록에 보일 순서 이름: 수시 "1지망", 정시 "가군 1순위"(접수한 원서는 "가군"). */
+  rankLabel: string;
   /** 가장 이른 일정 날짜(YYYY-MM-DD). 없으면 null. */
   firstDate: string | null;
 };
@@ -122,6 +160,8 @@ export type WonseoListFilter = {
   levels: SupportLevel[];
   category: string;
   university: string;
+  /** 정시 모집군. ""면 전체. */
+  group: string;
   /** 발표 결과. ""면 전체. */
   result: WonseoListResult | "";
   sort: WonseoListSort;
@@ -142,6 +182,13 @@ function firstEventDate(card: WonseoCard): string | null {
   return dates[0] ?? null;
 }
 
+function listRankLabel(cards: WonseoCard[], index: number, variant: "all" | "submitted"): string {
+  const group = cards[index].recruitment_group;
+  if (!group) return `${index + 1}지망`;
+  if (variant === "submitted") return group;
+  return `${group} ${cards.slice(0, index + 1).filter((c) => c.recruitment_group === group).length}순위`;
+}
+
 /** 명단에 있는 학생의 카드만, 학번순·학생별 카드 순서로 펼친다. */
 export function buildWonseoListRows(
   roster: Roster[],
@@ -159,6 +206,7 @@ export function buildWonseoListRows(
         studentId: s.studentId,
         name: s.name,
         rank: i + 1,
+        rankLabel: listRankLabel(s.cards, i, variant),
         firstDate: firstEventDate(card),
       })),
     );
@@ -170,6 +218,7 @@ export function filterSortListRows(rows: WonseoListRow[], f: WonseoListFilter): 
   const filtered = rows.filter((r) => {
     if (f.levels.length > 0 && !f.levels.includes(r.card.level)) return false;
     if (f.category && r.card.category !== f.category) return false;
+    if (f.group && r.card.recruitment_group !== f.group) return false;
     if (f.university && r.card.university !== f.university) return false;
     if (f.result && resultBadge(r.card).tone !== RESULT_FILTER_TONE[f.result]) return false;
     if (!q) return true;
@@ -220,6 +269,7 @@ export function buildWonseoListColumns(
   roster: Roster[],
   cards: WonseoCard[],
   variant: "all" | "submitted",
+  mode: AdmissionMode = "수시",
 ): WonseoListColumn[] {
   const all = buildWonseoListRows(roster, cards, "all");
   const PAD = 2; // 좌우 여백 px-3 × 2 = 24px = 2em(12px 기준)
@@ -236,9 +286,9 @@ export function buildWonseoListColumns(
       0.6,
     ),
     col(
-      "지망",
-      all.map((r) => `${r.rank}지망`),
-      5,
+      mode === "정시" ? "모집군" : "지망",
+      all.map((r) => r.rankLabel),
+      mode === "정시" ? 9 : 5,
     ),
     col("지원정도", ["소신"], 4, 0.8),
     col(

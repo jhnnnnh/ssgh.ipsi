@@ -1,18 +1,20 @@
 "use client";
 
 import { Plus, Search, X } from "lucide-react";
-import { RESULT_ROWS, emptyResultYear } from "@/components/wonseo/RecentResultsTable";
+import { JEONGSI_RESULT_ROWS, RESULT_ROWS, emptyResultYear } from "@/components/wonseo/RecentResultsTable";
 import type { RecentResultYear } from "@/lib/database.types";
 
 /** 카드 수정 모달 안에서 쓰는 편집 가능한 최근 입결 표. 저장은 모달의 "저장하기"가 담당한다. */
 export function RecentResultsEditor({
   years,
+  jeongsi = false,
   onChange,
   onFindSimilar,
   findingSimilar,
   sourceNote,
 }: {
   years: RecentResultYear[];
+  jeongsi?: boolean;
   onChange: (next: RecentResultYear[]) => void;
   /** 표가 비어 있을 때 "비슷한 학과 입결 찾기"를 누르면 호출된다(없으면 버튼 자체를 안 보여준다). */
   onFindSimilar?: () => void;
@@ -98,7 +100,7 @@ export function RecentResultsEditor({
               </tr>
             </thead>
             <tbody>
-              {RESULT_ROWS.map((row) => (
+              {(jeongsi ? JEONGSI_RESULT_ROWS : RESULT_ROWS).map((row) => (
                 <tr key={row.key} className="border-t border-slate-100">
                   <td className="text-slate-500 font-bold p-1.5 whitespace-nowrap sticky left-0 bg-white">
                     {row.label}
@@ -106,9 +108,9 @@ export function RecentResultsEditor({
                   {years.map((y, i) => (
                     <td key={i} className="p-1.5">
                       <input
-                        value={y[row.key]}
+                        value={y[row.key] ?? ""}
                         onChange={(e) => updateCell(i, row.key, e.target.value)}
-                        className="w-16 bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-center text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                        className={`${jeongsi ? "w-24" : "w-16"} bg-slate-50 border border-slate-200 rounded px-1 py-0.5 text-center text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400`}
                       />
                     </td>
                   ))}

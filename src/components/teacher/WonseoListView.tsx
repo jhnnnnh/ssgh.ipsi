@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { RotateCcw, Search } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { LEVEL_EMPHASIS_STYLE } from "@/lib/wonseo-constants";
+import { LEVEL_EMPHASIS_STYLE, RECRUITMENT_GROUPS } from "@/lib/wonseo-constants";
 import {
   buildWonseoListColumns,
   buildWonseoListRows,
@@ -20,10 +20,10 @@ import {
   TextCell,
   type PatchCard,
 } from "@/components/teacher/WonseoEditableCells";
-import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
 const LEVELS: SupportLevel[] = ["상향", "소신", "적정", "하향"];
-const EMPTY_FILTER: WonseoListFilter = { query: "", levels: [], category: "", university: "", result: "", sort: "student" };
+const EMPTY_FILTER: WonseoListFilter = { query: "", levels: [], category: "", university: "", group: "", result: "", sort: "student" };
 const SELECT_CLASS =
   "bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
@@ -34,12 +34,14 @@ const SELECT_CLASS =
 export function WonseoListView({
   roster,
   cards,
+  mode,
   variant = "all",
   onPatch,
   onShownChange,
 }: {
   roster: Roster[];
   cards: WonseoCard[];
+  mode: AdmissionMode;
   /** "submitted"면 접수 표시(is_submitted)된 카드만, 지망·수험번호·일정 열을 더해 보여준다. */
   variant?: "all" | "submitted";
   /** 칸에서 바로 고친 값을 카드에 저장한다. */
@@ -48,10 +50,16 @@ export function WonseoListView({
   onShownChange: (shown: { rows: WonseoListRow[]; sort: WonseoListSort }) => void;
 }) {
   const [filter, setFilter] = useState<WonseoListFilter>(EMPTY_FILTER);
+  // 수시에서 고른 필터가 정시 목록을 비워 보이게 하지 않도록, 모드가 바뀌면 처음부터 고른다.
+  const [filterMode, setFilterMode] = useState(mode);
+  if (filterMode !== mode) {
+    setFilterMode(mode);
+    setFilter(EMPTY_FILTER);
+  }
   const submitted = variant === "submitted";
   const rows = useMemo(() => buildWonseoListRows(roster, cards, variant), [roster, cards, variant]);
   // 열 너비는 반 전체 원서 기준이라 탭·정렬·필터를 바꿔도 표가 흔들리지 않는다.
-  const columns = useMemo(() => buildWonseoListColumns(roster, cards, variant), [roster, cards, variant]);
+  const columns = useMemo(() => buildWonseoListColumns(roster, cards, variant, mode), [roster, cards, variant, mode]);
   const shown = useMemo(() => filterSortListRows(rows, filter), [rows, filter]);
   useEffect(() => onShownChange({ rows: shown, sort: filter.sort }), [onShownChange, shown, filter.sort]);
   const categories = useMemo(() => uniqueSorted(rows.map((r) => r.card.category)), [rows]);
@@ -107,6 +115,21 @@ export function WonseoListView({
             );
           })}
         </div>
+        {mode === "정시" && (
+          <select
+            value={filter.group}
+            onChange={(e) => set({ group: e.target.value })}
+            aria-label="모집군"
+            className={SELECT_CLASS}
+          >
+            <option value="">모집군 전체</option>
+            {RECRUITMENT_GROUPS.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           value={filter.category}
           onChange={(e) => set({ category: e.target.value })}
@@ -220,7 +243,7 @@ export function WonseoListView({
                       <span className="text-slate-400 font-semibold mr-1.5">{row.studentId}</span>
                       {row.name}
                     </td>
-                    <td className="px-3 py-2 text-slate-700">{row.rank}지망</td>
+                    <td className="px-3 py-2 text-slate-700">{row.rankLabel}</td>
                     <td className="px-3 py-2">
                       <LevelCell card={card} onPatch={onPatch} />
                     </td>

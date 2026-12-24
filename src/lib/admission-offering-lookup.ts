@@ -1,13 +1,18 @@
 import { createClient } from "@/lib/supabase/client";
-import { QUICK_CATEGORY_OPTIONS } from "@/lib/wonseo-constants";
+import { QUICK_CATEGORY_OPTIONS, RECRUITMENT_GROUPS } from "@/lib/wonseo-constants";
+import type { AdmissionMode, RecruitmentGroup } from "@/lib/database.types";
 
 const OFFERING_COLUMNS =
-  "admission_type, track, enrollment, selection_model, method_text, method_academic_quant, method_academic_qual, method_interview, method_essay, method_practical, method_document, method_stage1_score, method_etc, min_standard_applied, min_standard_text";
+  "admission_type, track, recruitment_group, plan_kind, enrollment, final_enrollment, method_csat, selection_model, method_text, method_academic_quant, method_academic_qual, method_interview, method_essay, method_practical, method_document, method_stage1_score, method_etc, min_standard_applied, min_standard_text";
 
 type OfferingRow = {
   admission_type: string;
   track: string;
+  recruitment_group: string | null;
+  plan_kind: string | null;
   enrollment: number | null;
+  final_enrollment: number | null;
+  method_csat: number | null;
   selection_model: string;
   method_text: string | null;
   method_academic_quant: number | null;
@@ -25,7 +30,13 @@ type OfferingRow = {
 export type MergedOffering = {
   admissionType: string;
   track: string;
+  /** 정시만 있다. */
+  recruitmentGroup: RecruitmentGroup | null;
+  planKind: string | null;
+  /** 모집요강에 공고된 인원. */
   enrollment: number | null;
+  /** 수시 이월을 반영한 최종 인원(정시). 아직 공고 전이면 null. */
+  finalEnrollment: number | null;
   minStandard: string;
   selectionMode: "single" | "multi";
   methodSingle: string;
@@ -44,6 +55,7 @@ export function trackForOffering(category: string): string | undefined {
 }
 
 const METHOD_LABELS: { key: keyof OfferingRow; label: string }[] = [
+  { key: "method_csat", label: "수능" },
   { key: "method_academic_quant", label: "학생부(정량)" },
   { key: "method_academic_qual", label: "학생부(정성)" },
   { key: "method_interview", label: "면접" },
@@ -72,7 +84,10 @@ function rowToCandidate(row: OfferingRow): MergedOffering {
   return {
     admissionType: row.admission_type,
     track: row.track,
+    recruitmentGroup: row.recruitment_group as RecruitmentGroup | null,
+    planKind: row.plan_kind,
     enrollment: row.enrollment,
+    finalEnrollment: row.final_enrollment,
     minStandard: minStandardText(row),
     selectionMode: "single",
     methodSingle: buildMethodSummary(row),
@@ -92,7 +107,10 @@ function toMerged(rows: OfferingRow[]): MergedOffering | null {
     return {
       admissionType: stage1.admission_type,
       track: stage1.track,
+      recruitmentGroup: stage1.recruitment_group as RecruitmentGroup | null,
+      planKind: stage1.plan_kind,
       enrollment: stage1.enrollment ?? stage2.enrollment,
+      finalEnrollment: stage1.final_enrollment ?? stage2.final_enrollment,
       minStandard: minStandardText(stage1),
       selectionMode: "multi",
       methodSingle: "",
@@ -103,13 +121,18 @@ function toMerged(rows: OfferingRow[]): MergedOffering | null {
   return null;
 }
 
+/** 같은 이름이라도 정시는 모집군·정원구분이 다르면 다른 전형이다. 수시는 예전처럼 이름만 본다. */
+const typeKey = (row: OfferingRow) =>
+  row.recruitment_group ? [row.admission_type, row.recruitment_group, row.plan_kind].join("|") : row.admission_type;
+
 /** 세부전형명별로 묶어서 후보 목록을 만든다. 모양이 안 맞는 그룹은 행 단위로 풀어서 보여준다. */
 function groupByAdmissionType(rows: OfferingRow[]): MergedOffering[] {
   const byType = new Map<string, OfferingRow[]>();
   for (const row of rows) {
-    const list = byType.get(row.admission_type) ?? [];
+    const key = typeKey(row);
+    const list = byType.get(key) ?? [];
     list.push(row);
-    byType.set(row.admission_type, list);
+    byType.set(key, list);
   }
   const result: MergedOffering[] = [];
   for (const group of byType.values()) {
@@ -125,41 +148,42 @@ function groupByAdmissionType(rows: OfferingRow[]): MergedOffering[] {
  * 전형데이터(admission_offerings)는 원본 엑셀 시트 표기 그대로("부경대") 저장돼 있어
  * 정확히 일치하는 이름이 아예 없다. "국립" 접두어를 붙이거나 뗀 이름으로도 한 번 더
  * 시도한다(admission-competition-lookup.ts의 fetchRows와 같은 패턴). */
-function altUniversity(university: string): string {
+export function altUniversity(university: string): string {
   return university.startsWith("국립") ? university.slice(2) : `국립${university}`;
 }
 
-/** 원서 카드는 가장 최근 학년도의 수시 모집요강만 쓴다. 자동완성 DB 함수도 같은 기준이다. */
-let latestYearPromise: Promise<number | null> | null = null;
+/** 원서 카드와 정시 조회는 그 모집시기의 가장 최근 학년도 모집요강만 쓴다. 자동완성 DB 함수도 같은 기준이다. */
+const latestYearPromises: Partial<Record<AdmissionMode, Promise<number | null>>> = {};
 
-function latestOfferingYear(): Promise<number | null> {
-  latestYearPromise ??= (async () => {
+export function latestOfferingYear(mode: AdmissionMode): Promise<number | null> {
+  latestYearPromises[mode] ??= (async () => {
     const { data, error } = await createClient()
       .from("admission_offerings")
       .select("year")
-      .eq("admission_period", "수시")
+      .eq("admission_period", mode)
       .order("year", { ascending: false })
       .limit(1);
     // 일시적인 실패를 기억해 두면 새로고침 전까지 계속 비어 보인다.
-    if (error) latestYearPromise = null;
+    if (error) delete latestYearPromises[mode];
     return data?.[0]?.year ?? null;
   })();
-  return latestYearPromise;
+  return latestYearPromises[mode]!;
 }
 
 async function fetchOfferingRowsExact(
+  mode: AdmissionMode,
   university: string,
   department: string,
   admissionType?: string,
   track?: string,
 ): Promise<OfferingRow[]> {
-  const year = await latestOfferingYear();
+  const year = await latestOfferingYear(mode);
   if (year === null) return [];
   const supabase = createClient();
   let query = supabase
     .from("admission_offerings")
     .select(OFFERING_COLUMNS)
-    .eq("admission_period", "수시")
+    .eq("admission_period", mode)
     .eq("year", year)
     .eq("university", university)
     .eq("department", department);
@@ -170,14 +194,15 @@ async function fetchOfferingRowsExact(
 }
 
 async function fetchOfferingRows(
+  mode: AdmissionMode,
   university: string,
   department: string,
   admissionType?: string,
   track?: string,
 ): Promise<OfferingRow[]> {
-  const exact = await fetchOfferingRowsExact(university, department, admissionType, track);
+  const exact = await fetchOfferingRowsExact(mode, university, department, admissionType, track);
   if (exact.length > 0) return exact;
-  return fetchOfferingRowsExact(altUniversity(university), department, admissionType, track);
+  return fetchOfferingRowsExact(mode, altUniversity(university), department, admissionType, track);
 }
 
 /**
@@ -190,14 +215,13 @@ export async function findOfferingMatch(
   university: string,
   department: string,
   admissionType: string,
+  mode: AdmissionMode = "수시",
 ): Promise<OfferingLookupResult> {
-  const rows = await fetchOfferingRows(university, department, admissionType);
+  const rows = await fetchOfferingRows(mode, university, department, admissionType);
   if (rows.length === 0) return { kind: "none" };
 
-  const merged = toMerged(rows);
-  if (merged) return { kind: "matched", offering: merged };
-
-  return { kind: "ambiguous", options: rows.map(rowToCandidate) };
+  const options = groupByAdmissionType(rows);
+  return options.length === 1 ? { kind: "matched", offering: options[0] } : { kind: "ambiguous", options };
 }
 
 /**
@@ -209,9 +233,11 @@ export async function listOfferingCandidates(
   university: string,
   department: string,
   track?: string,
+  mode: AdmissionMode = "수시",
 ): Promise<MergedOffering[]> {
-  const rows = await fetchOfferingRows(university, department, undefined, track);
+  const rows = await fetchOfferingRows(mode, university, department, undefined, track);
   if (rows.length === 0) return [];
 
-  return groupByAdmissionType(rows);
+  const group = (o: MergedOffering) => (o.recruitmentGroup ? RECRUITMENT_GROUPS.indexOf(o.recruitmentGroup) : 0);
+  return groupByAdmissionType(rows).sort((a, b) => group(a) - group(b));
 }

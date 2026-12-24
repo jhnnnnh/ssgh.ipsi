@@ -207,6 +207,7 @@ export const WonseoCardView = forwardRef<
 
   const emphasis = LEVEL_EMPHASIS_STYLE[card.level];
   const trail = waitlistTrail(card);
+  const jeongsi = card.admission_period === "정시";
 
   const methodValue =
     card.selection_mode === "single"
@@ -350,7 +351,7 @@ export const WonseoCardView = forwardRef<
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">일정 <span className="text-slate-400">(논술·면접·발표 등)</span></span>
+              <span className="text-slate-500">일정 <span className="text-slate-400">({jeongsi ? "면접·실기·발표 등" : "논술·면접·발표 등"})</span></span>
               <button
                 type="button"
                 onClick={addSchedule}
@@ -404,13 +405,13 @@ export const WonseoCardView = forwardRef<
                 {card.enrollment != null && (
                   <InfoRow label="모집인원" value={`${card.enrollment}명`} />
                 )}
-                {card.calculated_grade && <InfoRow label="등급" value={card.calculated_grade} />}
+                {card.calculated_grade && <InfoRow label={jeongsi ? "환산점수" : "등급"} value={card.calculated_grade} />}
                 {card.min_standard && <InfoRow label="최저" value={card.min_standard} />}
               </div>
             )}
           </div>
 
-          <RecentResultsSection years={card.recent_results ?? []} open={showRecentResults} />
+          <RecentResultsSection years={card.recent_results ?? []} open={showRecentResults} jeongsi={jeongsi} />
 
           {card.memo && (
             <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-[10px] p-3 whitespace-pre-wrap">

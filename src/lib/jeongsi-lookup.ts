@@ -1,0 +1,139 @@
+import { createClient } from "@/lib/supabase/client";
+import { altUniversity, latestOfferingYear } from "@/lib/admission-offering-lookup";
+import { admissionTypeSimilarity } from "@/lib/admission-cutoff-lookup";
+import { emptyResultYear } from "@/components/wonseo/RecentResultsTable";
+import type { AutocompleteOption } from "@/components/ui/AutocompleteInput";
+import type { AdmissionCutoff, AdmissionOffering, RecentResultYear } from "@/lib/database.types";
+
+// 정시 모집요강·입결 조회. 정시 원서 카드와 정시 대입정보가 함께 쓴다.
+
+/** 모집요강은 "부경대", 입결은 "국립부경대"처럼 표기가 갈릴 수 있어 항상 두 이름으로 찾는다. */
+const bothNames = (university: string) => [university, altUniversity(university)];
+
+/** "부경대"와 "국립부경대"가 둘 다 있으면 같은 대학이므로 짧은 쪽만 남긴다. */
+export function mergeUniversityNames(names: string[]): string[] {
+  const all = new Set(names);
+  return names.filter((name) => !(name.startsWith("국립") && all.has(name.slice(2))));
+}
+
+/** 한 번 받은 목록은 새로고침 전까지 다시 묻지 않는다. 실패는 기억하지 않는다. */
+const cache = new Map<string, Promise<string[]>>();
+function cached(key: string, load: () => Promise<string[]>): Promise<string[]> {
+  let promise = cache.get(key);
+  if (!promise) {
+    promise = load();
+    cache.set(key, promise);
+    promise.catch(() => cache.delete(key));
+  }
+  return promise;
+}
+
+export const listJeongsiUniversities = () =>
+  cached("", async () => {
+    const { data, error } = await createClient().rpc("jeongsi_universities");
+    if (error) throw error;
+    return mergeUniversityNames((data ?? []).map((r) => r.university));
+  });
+
+export const listJeongsiDepartments = (university: string) =>
+  cached(university, async () => {
+    const { data, error } = await createClient().rpc("jeongsi_departments", { p_universities: bothNames(university) });
+    if (error) throw error;
+    return (data ?? []).map((r) => r.department);
+  });
+
+const toOptions = (names: string[], query: string): AutocompleteOption[] => {
+  const q = query.trim();
+  return q ? names.filter((n) => n.includes(q)).map((n) => ({ value: n, label: n })) : [];
+};
+
+/** 자동완성은 보조 기능이라 목록을 못 받으면 추천 없이 직접 입력하게 둔다. */
+export const searchJeongsiUniversities = async (query: string) =>
+  toOptions(await listJeongsiUniversities().catch(() => []), query);
+
+export const searchJeongsiDepartments = async (query: string, university: string) =>
+  university.trim() ? toOptions(await listJeongsiDepartments(university.trim()).catch(() => []), query) : [];
+
+/** 가장 최근 학년도의 정시 모집요강. */
+export async function fetchJeongsiOfferings(university: string, department: string): Promise<AdmissionOffering[]> {
+  const year = await latestOfferingYear("정시");
+  if (year === null) return [];
+  const { data, error } = await createClient()
+    .from("admission_offerings")
+    .select("*")
+    .eq("admission_period", "정시")
+    .eq("year", year)
+    .in("university", bothNames(university))
+    .eq("department", department)
+    .order("recruitment_group", { ascending: true })
+    .order("admission_type", { ascending: true })
+    .order("selection_model", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** 과거 정시 입결. 최신 학년도부터. */
+export async function fetchJeongsiCutoffs(university: string, department: string): Promise<AdmissionCutoff[]> {
+  const { data, error } = await createClient()
+    .from("admission_cutoffs")
+    .select("*")
+    .eq("admission_period", "정시")
+    .in("university", bothNames(university))
+    .eq("department", department)
+    .order("year", { ascending: false })
+    .order("recruitment_group", { ascending: true })
+    .order("admission_type", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export type JeongsiCutoffRow = Pick<
+  AdmissionCutoff,
+  | "year"
+  | "admission_type"
+  | "recruitment_group"
+  | "enrollment"
+  | "competition_rate"
+  | "additional_pass"
+  | "converted_50"
+  | "converted_70"
+  | "max_score"
+>;
+
+/** 환산점수는 만점이 해마다 다를 수 있어 만점을 붙여 적는다(예: "843.6/1000"). */
+export const scoreWithMax = (score: string | null, max: string | null) =>
+  score ? (max ? `${score}/${max}` : score) : "";
+
+/**
+ * 카드에 채울 최근 3개 학년도 입결. 전형명이 같거나 비슷한 행을 해마다 하나씩 고른다.
+ * 같은 이름이 여러 군에 있으면 이번 군과 같은 것을 쓰고, 그래도 하나로 정해지지 않으면 그해는 비워 둔다.
+ */
+export function pickJeongsiResultYears(
+  rows: JeongsiCutoffRow[],
+  admissionType: string,
+  group: string | null,
+): RecentResultYear[] {
+  const years = [...new Set(rows.map((r) => r.year))].sort((a, b) => b - a).slice(0, 3);
+  return years.flatMap((year) => {
+    const scored = rows
+      .filter((r) => r.year === year)
+      .map((r) => ({ r, score: admissionTypeSimilarity(r.admission_type ?? "", admissionType) }))
+      .filter((x) => x.score > 0);
+    const best = Math.max(0, ...scored.map((x) => x.score));
+    const same = scored.filter((x) => x.score === best).map((x) => x.r);
+    const inGroup = same.filter((r) => r.recruitment_group === group);
+    const row = same.length === 1 ? same[0] : inGroup.length === 1 ? inGroup[0] : null;
+    if (!row) return [];
+    return [
+      {
+        ...emptyResultYear(String(year)),
+        group: row.recruitment_group ?? "",
+        enrollment: row.enrollment ?? "",
+        competitionRate: row.competition_rate ?? "",
+        fillCount: row.additional_pass ?? "",
+        cut50: scoreWithMax(row.converted_50, row.max_score),
+        cut70: scoreWithMax(row.converted_70, row.max_score),
+      },
+    ];
+  });
+}

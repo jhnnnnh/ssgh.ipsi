@@ -1,4 +1,5 @@
-import { cleanFields, downloadTemplate, parseStandardSheet, RECRUITMENT_GROUPS, toNumber, validImportScope } from "@/lib/data-import-excel";
+import { cleanFields, downloadTemplate, parseStandardSheet, toNumber, validImportScope } from "@/lib/data-import-excel";
+import { RECRUITMENT_GROUPS } from "@/lib/wonseo-constants";
 import type { AdmissionCutoff } from "@/lib/database.types";
 
 export const cutoffColumns = {
@@ -25,7 +26,7 @@ export function cleanCutoffRow(input: unknown): ParsedAdmissionCutoffRow {
   for (const key of required) {
     if (!row[key]) throw new Error(`${cutoffColumns[key]}은 필수입니다.`);
   }
-  if (row.admission_period === "정시" && !RECRUITMENT_GROUPS.includes(row.recruitment_group ?? "")) {
+  if (row.admission_period === "정시" && !(RECRUITMENT_GROUPS as readonly string[]).includes(row.recruitment_group ?? "")) {
     throw new Error("정시 모집군은 가군, 나군, 다군, 군 구분 없음 중 하나로 입력해 주세요.");
   }
   if (row.admission_period === "수시" && row.recruitment_group) throw new Error("수시 모집군은 빈칸으로 남겨 주세요.");

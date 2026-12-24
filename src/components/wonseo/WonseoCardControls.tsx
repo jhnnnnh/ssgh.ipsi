@@ -17,7 +17,7 @@ import { ChevronDown, Eye, EyeOff, Plus, SlidersHorizontal, Star } from "lucide-
 import { SortableWonseoCard } from "@/components/wonseo/SortableWonseoCard";
 import { WonseoCardView } from "@/components/wonseo/WonseoCardView";
 import { resultBadge, type CardResult, type ResultTone } from "@/lib/wonseo-result";
-import { computeAutoRankLabels } from "@/lib/wonseo-rank";
+import { computeAutoRankLabels, overbookedGroups, submittedInOrder } from "@/lib/wonseo-rank";
 import { cn } from "@/lib/cn";
 import type { ScheduleEvent, WonseoCard } from "@/lib/database.types";
 
@@ -300,9 +300,8 @@ export function SubmittedCardList({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   // 접수 전 화면(rankLabels/cards)과 독립적으로, 이 화면 순서 기준의 지망 라벨을 따로 계산한다.
-  const submittedCards = cards
-    .filter((c) => c.is_submitted)
-    .sort((a, b) => a.submitted_sort_order - b.submitted_sort_order);
+  const submittedCards = submittedInOrder(cards);
+  const overbooked = overbookedGroups(submittedCards);
   const rankLabels = computeAutoRankLabels(submittedCards);
   const activeIndex = submittedCards.findIndex((c) => c.id === activeId);
   const activeCard = activeIndex >= 0 ? submittedCards[activeIndex] : null;
@@ -327,6 +326,11 @@ export function SubmittedCardList({
       }}
     >
       <SubmittedResultSummary cards={submittedCards} />
+      {overbooked.length > 0 && (
+        <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+          {overbooked.join("·")}에 접수 표시가 2곳 이상이에요. 일반대는 군마다 1곳만 지원할 수 있으니 확인해 주세요.
+        </p>
+      )}
       <SortableContext items={submittedCards.map((c) => c.id)} strategy={rectSortingStrategy}>
         <div className={gridClassName}>
           {submittedCards.map((card, index) => (

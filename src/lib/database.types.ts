@@ -19,6 +19,12 @@ export type ApplicationStatus =
 
 export type SelectionMode = "single" | "multi";
 
+/** 앱 머리글에서 고르는 모집시기. 원서·대입정보·합격률계산기가 이 값에 따라 나뉜다. */
+export type AdmissionMode = "수시" | "정시";
+
+/** 정시 모집군. 수시 카드는 null이다. */
+export type RecruitmentGroup = "가군" | "나군" | "다군" | "군 구분 없음";
+
 export type FavoriteCategory = "weekday" | "weekend";
 
 export type Roster = {
@@ -85,6 +91,8 @@ export type SlotFavorite = {
 export type WonseoCard = {
   id: string;
   student_id: string;
+  admission_period: AdmissionMode;
+  recruitment_group: RecruitmentGroup | null;
   rank: string | null;
   level: SupportLevel;
   status: ApplicationStatus;
@@ -158,6 +166,32 @@ export type StudentMockGrades = {
   inquiry2: number | null;
   inquiry_type: "사" | "과";
   history: number | null;
+  updated_at: string;
+};
+
+/** 학생 한 명의 수능 성적표. 빈 칸은 null. */
+export type StudentCsatScores = {
+  student_id: string;
+  korean_subject: string | null;
+  korean_standard: number | null;
+  korean_percentile: number | null;
+  korean_grade: number | null;
+  math_subject: string | null;
+  math_standard: number | null;
+  math_percentile: number | null;
+  math_grade: number | null;
+  english_grade: number | null;
+  history_grade: number | null;
+  inquiry1_subject: string | null;
+  inquiry1_standard: number | null;
+  inquiry1_percentile: number | null;
+  inquiry1_grade: number | null;
+  inquiry2_subject: string | null;
+  inquiry2_standard: number | null;
+  inquiry2_percentile: number | null;
+  inquiry2_grade: number | null;
+  second_language_subject: string | null;
+  second_language_grade: number | null;
   updated_at: string;
 };
 
@@ -251,6 +285,8 @@ export type RecentResultYear = {
   cut50: string;
   cut70: string;
   myPosition: string;
+  /** 정시 입결의 그해 모집군. 해마다 군이 바뀔 수 있어 연도별로 적는다. */
+  group?: string;
 };
 
 export type WonseoImage = {
@@ -459,6 +495,11 @@ export type Database = {
         Insert: Omit<StudentMockGrades, "updated_at"> & Partial<Pick<StudentMockGrades, "updated_at">>;
         Update: Partial<StudentMockGrades>;
       } & NoRelationships;
+      student_csat_scores: {
+        Row: StudentCsatScores;
+        Insert: Pick<StudentCsatScores, "student_id"> & Partial<StudentCsatScores>;
+        Update: Partial<StudentCsatScores>;
+      } & NoRelationships;
       school_admission_results: {
         Row: SchoolAdmissionResult;
         Insert: Omit<SchoolAdmissionResult, "id" | "created_at">;
@@ -570,6 +611,14 @@ export type Database = {
       search_admission_cutoff_candidates: {
         Args: { p_university: string; p_department: string; p_limit?: number };
         Returns: { university: string; department: string; score: number }[];
+      };
+      jeongsi_universities: {
+        Args: Record<string, never>;
+        Returns: { university: string }[];
+      };
+      jeongsi_departments: {
+        Args: { p_universities: string[] };
+        Returns: { department: string }[];
       };
       autocomplete_cutoff_universities: {
         Args: { p_query: string; p_limit?: number };

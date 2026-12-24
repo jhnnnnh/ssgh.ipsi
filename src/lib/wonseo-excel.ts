@@ -1,9 +1,11 @@
+import { todayDateString } from "@/lib/time";
 import type { Workbook } from "exceljs";
 import { resultText } from "@/lib/wonseo-result";
-import type { Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 import {
   WONSEO_SUBMITTED_TABLE_ROW_LABELS,
   WONSEO_TABLE_ROW_LABELS,
+  buildChoiceColumns,
   buildSubmittedWonseoTableData,
   buildWonseoListColumns,
   buildWonseoTableData,
@@ -33,6 +35,7 @@ export async function exportWonseoExcel(
   roster: Roster[],
   cards: WonseoCard[],
   variant: "all" | "submitted" = "all",
+  mode: AdmissionMode = "수시",
 ) {
   const ExcelJS = (await import("exceljs")).default;
   const rowLabels: readonly string[] = variant === "submitted" ? WONSEO_SUBMITTED_TABLE_ROW_LABELS : WONSEO_TABLE_ROW_LABELS;
@@ -40,17 +43,18 @@ export async function exportWonseoExcel(
     variant === "submitted"
       ? (card, label) => wonseoSubmittedTableCellValue(card, label as (typeof WONSEO_SUBMITTED_TABLE_ROW_LABELS)[number])
       : (card, label) => wonseoTableCellValue(card, label as (typeof WONSEO_TABLE_ROW_LABELS)[number]);
-  const { maxChoices, students } =
+  const { students } =
     variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards);
+  const columns = buildChoiceColumns(students, mode);
 
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet("수시 원서 현황");
+  const sheet = workbook.addWorksheet(`${mode} 원서 현황`);
 
   sheet.columns = [
     { header: "학번", width: 10 },
     { header: "이름", width: 12 },
     { header: "구분", width: 14 },
-    ...Array.from({ length: maxChoices }, (_, i) => ({ header: `${i + 1}지망`, width: 20 })),
+    ...columns.headers.map((header) => ({ header, width: 20 })),
   ];
 
   const headerRow = sheet.getRow(1);
@@ -63,19 +67,21 @@ export async function exportWonseoExcel(
 
   for (const student of students) {
     const startRow = sheet.rowCount + 1;
+    const cells = columns.cells(student.cards);
 
     for (const label of rowLabels) {
       const rowValues = [
         "",
         "",
         label,
-        ...Array.from({ length: maxChoices }, (_, i) => cellValue(student.cards[i], label)),
+        ...cells.map((card) => cellValue(card, label)),
       ];
       const row = sheet.addRow(rowValues);
       row.getCell(3).font = { bold: true };
 
       if (label === "지원정도") {
-        student.cards.forEach((card, i) => {
+        cells.forEach((card, i) => {
+          if (!card) return;
           const colors = LEVEL_COLORS[card.level];
           const cell = row.getCell(4 + i);
           cell.font = { bold: true, color: { argb: colors.font } };
@@ -102,14 +108,14 @@ export async function exportWonseoExcel(
     }
   }
 
-  const totalCols = 3 + maxChoices;
+  const totalCols = 3 + columns.headers.length;
   for (let r = 1; r <= sheet.rowCount; r++) {
     for (let c = 1; c <= totalCols; c++) {
       sheet.getCell(r, c).border = { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER };
     }
   }
 
-  await downloadWorkbook(workbook, variant === "submitted" ? "접수한원서현황" : "수시원서현황");
+  await downloadWorkbook(workbook, variant === "submitted" ? `${mode === "정시" ? "정시" : ""}접수한원서현황` : `${mode}원서현황`);
 }
 
 /**
@@ -122,20 +128,21 @@ export async function exportWonseoListExcel(
   rows: WonseoListRow[],
   variant: "all" | "submitted",
   groupByStudent: boolean,
+  mode: AdmissionMode = "수시",
 ) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("원서 목록", { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
   // 엑셀 열 너비는 숫자 한 글자 폭 기준이라 em(한글 한 글자)의 약 2배다.
-  sheet.columns = buildWonseoListColumns(roster, cards, variant).map((c) => ({
+  sheet.columns = buildWonseoListColumns(roster, cards, variant, mode).map((c) => ({
     header: c.label,
     width: Math.round(c.widthEm * 1.8),
   }));
 
-  for (const { card, studentId, name, rank } of rows) {
+  for (const { card, studentId, name, rankLabel } of rows) {
     sheet.addRow([
       `${studentId} ${name}`,
-      `${rank}지망`,
+      rankLabel,
       card.level,
       card.university ?? "",
       card.department ?? "",
@@ -170,7 +177,7 @@ export async function exportWonseoListExcel(
     });
   });
 
-  await downloadWorkbook(workbook, variant === "submitted" ? "접수한원서목록" : "수시원서목록");
+  await downloadWorkbook(workbook, variant === "submitted" ? `${mode === "정시" ? "정시" : ""}접수한원서목록` : `${mode}원서목록`);
 }
 
 async function downloadWorkbook(workbook: Workbook, fileNamePrefix: string) {
@@ -181,7 +188,7 @@ async function downloadWorkbook(workbook: Workbook, fileNamePrefix: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${fileNamePrefix}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  a.download = `${fileNamePrefix}_${todayDateString()}.xlsx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
