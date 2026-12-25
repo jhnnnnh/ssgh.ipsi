@@ -15,7 +15,7 @@ import { AdmissionProbabilityTab } from "@/components/teacher/AdmissionProbabili
 import { useAdmissionMode } from "@/lib/hooks/useAdmissionMode";
 import { useHashTab } from "@/lib/hooks/useHashTab";
 import { JeongsiLookupTab } from "@/components/wonseo/JeongsiLookupTab";
-import { JeongsiProbabilityNotice } from "@/components/wonseo/JeongsiProbabilityNotice";
+import { JeongsiScoreTab } from "@/components/wonseo/JeongsiScoreTab";
 
 type StudentTab = "consulting" | "wonseo" | "cutoffs" | "probability" | "calendar";
 
@@ -60,7 +60,13 @@ export default function StudentPage() {
         context={`${profile.student_id} ${profile.name}`}
         mode={mode}
         onModeChange={setMode}
-        items={STUDENT_TABS.map((item) => (item.key === "wonseo" ? { ...item, label: `${mode}원서` } : item))}
+        items={STUDENT_TABS.map((item) =>
+          item.key === "wonseo"
+            ? { ...item, label: `${mode}원서` }
+            : item.key === "probability" && mode === "정시"
+              ? { ...item, label: "환산점수" }
+              : item,
+        )}
         active={tab}
         onChange={(key) => setTab(key as StudentTab)}
         actions={
@@ -99,7 +105,7 @@ export default function StudentPage() {
               <CutoffLookupTab studentId={profile.student_id} />
             ))}
           {tab === "probability" &&
-            (mode === "정시" ? <JeongsiProbabilityNotice /> : <AdmissionProbabilityTab studentId={profile.student_id} />)}
+            (mode === "정시" ? <JeongsiScoreTab studentId={profile.student_id} /> : <AdmissionProbabilityTab studentId={profile.student_id} />)}
           {tab === "calendar" && <StudentCalendarTab studentId={profile.student_id} />}
         </main>
 

@@ -35,7 +35,7 @@ import { useRoster } from "@/lib/hooks/useRoster";
 import { useAdmissionMode } from "@/lib/hooks/useAdmissionMode";
 import { useHashTab } from "@/lib/hooks/useHashTab";
 import { JeongsiLookupTab } from "@/components/wonseo/JeongsiLookupTab";
-import { JeongsiProbabilityNotice } from "@/components/wonseo/JeongsiProbabilityNotice";
+import { JeongsiScoreTab } from "@/components/wonseo/JeongsiScoreTab";
 
 type TeacherTab =
   | "status"
@@ -99,7 +99,7 @@ function TeacherDashboard() {
     { key: "status", label: "상담관리" },
     { key: "wonseo", label: `${mode}원서` },
     { key: "cutoffLookup", label: "대입정보" },
-    { key: "admissionProbability", label: "합격률계산기" },
+    { key: "admissionProbability", label: mode === "정시" ? "환산점수" : "합격률계산기" },
     { key: "calendar", label: "입시일정" },
     { key: "roster", label: "학생명단" },
     ...(isAdmin
@@ -334,7 +334,7 @@ function TeacherDashboard() {
               {tab === "cutoffLookup" &&
                 (mode === "정시" ? <JeongsiLookupTab roster={roster} /> : <CutoffLookupTab roster={roster} />)}
               {tab === "admissionProbability" &&
-                (mode === "정시" ? <JeongsiProbabilityNotice /> : <AdmissionProbabilityTab roster={roster} />)}
+                (mode === "정시" ? <JeongsiScoreTab roster={roster} /> : <AdmissionProbabilityTab roster={roster} />)}
               {tab === "roster" && <RosterTab />}
               {tab === "calendar" && <TeacherCalendarTab />}
             </>

@@ -23,12 +23,16 @@ const FIELD_CLASS =
  * 정시원서 화면의 "수능 성적" 버튼과 입력 창. 학생 화면과 교사 화면(선택한 학생)이 같은 성적표를 쓴다.
  * 볼 수 있는 범위는 DB가 막는다(본인·그 반 담임·전체관리자).
  */
-export function CsatScoresButton({ studentId }: { studentId: string }) {
+export function CsatScoresButton(props: {
+  studentId: string;
+  /** 성적을 불러오거나 저장할 때마다 알려 준다. 리렌더마다 바뀌지 않는 함수여야 한다. */
+  onScores?: (studentId: string, scores: StudentCsatScores | null) => void;
+}) {
   // 학생을 바꾸면 이전 학생의 성적이 남지 않게 통째로 새로 만든다.
-  return <CsatScores key={studentId} studentId={studentId} />;
+  return <CsatScores key={props.studentId} {...props} />;
 }
 
-function CsatScores({ studentId }: { studentId: string }) {
+function CsatScores({ studentId, onScores }: Parameters<typeof CsatScoresButton>[0]) {
   const showToast = useToast();
   const [saved, setSaved] = useState<StudentCsatScores | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -48,11 +52,12 @@ function CsatScores({ studentId }: { studentId: string }) {
         if (!active) return;
         setSaved(data);
         setStatus(loadError ? "error" : "ready");
+        if (!loadError) onScores?.(studentId, data);
       });
     return () => {
       active = false;
     };
-  }, [studentId]);
+  }, [studentId, onScores]);
 
   function openEditor() {
     // 못 불러온 상태에서 빈 칸을 저장하면 기존 성적을 지우게 되므로 열지 않는다.
@@ -92,6 +97,7 @@ function CsatScores({ studentId }: { studentId: string }) {
       return;
     }
     setSaved(data);
+    onScores?.(studentId, data);
     setOpen(false);
     showToast("수능 성적을 저장했습니다.", "success");
   }
