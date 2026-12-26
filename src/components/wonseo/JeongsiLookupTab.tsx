@@ -34,7 +34,6 @@ const CUTOFF_COLUMNS: { label: string; value: (r: AdmissionCutoff) => string | n
   { label: "탐구", value: (r) => r.inquiry },
   { label: "평균", value: (r) => r.average },
   { label: "영어", value: (r) => r.english },
-  { label: "출처", value: (r) => r.source },
 ];
 
 async function listTypes(university: string, department: string | null): Promise<string[]> {
@@ -193,7 +192,7 @@ export function JeongsiLookupTab({
                 <CutoffTable rows={result.cutoffs} />
                 <p className="text-xs leading-relaxed text-slate-500">
                   환산점수는 대학이 정한 만점과 반영 방식에 따라 달라져요. 만점이나 모집군이 다른 해끼리는 그대로 비교하지
-                  마세요. 만점이 비어 있으면 원본에 없는 것이에요. 국어·수학·탐구·평균·영어는 출처에 적힌 값을 그대로 옮긴
+                  마세요. 만점이 비어 있으면 원본에 없는 것이에요. 국어·수학·탐구·평균·영어는 원본에 적힌 값을 그대로 옮긴
                   것이에요.
                 </p>
               </>
