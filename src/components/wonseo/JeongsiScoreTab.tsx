@@ -262,7 +262,10 @@ function CardScore({
               <tbody>
                 {comparisons.map((c, i) => (
                   <tr key={`${c.year}-${i}`} className="border-t border-slate-100">
-                    <td className="py-1.5 text-slate-700">{c.year || "-"}</td>
+                    <td className="py-1.5 text-slate-700">
+                      {c.year || "-"}
+                      {c.unknownMax && <span className="block font-bold text-amber-700">만점 확인 필요</span>}
+                    </td>
                     {c.differentMax && c.diff50 === null && c.diff70 === null ? (
                       <td colSpan={2} className="py-1.5 text-right text-slate-500">
                         만점이 달라 비교하지 않아요
@@ -275,6 +278,8 @@ function CardScore({
               </tbody>
             </table>
             <p className="text-xs leading-relaxed text-slate-500">
+              {comparisons.some((c) => c.unknownMax) &&
+                "‘만점 확인 필요’는 만점이 적혀 있지 않은 해예요. 만점이 지금과 다르면 이 차이는 맞지 않아요. "}
               수능 난이도와 대학의 반영 방법이 해마다 달라서, 컷보다 높아도 합격을 뜻하지는 않아요.
             </p>
           </div>

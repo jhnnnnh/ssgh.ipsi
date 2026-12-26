@@ -193,7 +193,8 @@ export function JeongsiLookupTab({
                 <CutoffTable rows={result.cutoffs} />
                 <p className="text-xs leading-relaxed text-slate-500">
                   환산점수는 대학이 정한 만점과 반영 방식에 따라 달라져요. 만점이나 모집군이 다른 해끼리는 그대로 비교하지
-                  마세요. 국어·수학·탐구·평균·영어는 출처에 적힌 값을 그대로 옮긴 것이에요.
+                  마세요. 만점이 비어 있으면 원본에 없는 것이에요. 국어·수학·탐구·평균·영어는 출처에 적힌 값을 그대로 옮긴
+                  것이에요.
                 </p>
               </>
             )}

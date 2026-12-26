@@ -26,6 +26,7 @@ import {
   fetchJeongsiCutoffs,
   listJeongsiUniversities,
   pickJeongsiResultYears,
+  replaceAutoFilled,
   searchJeongsiDepartments,
   searchJeongsiUniversities,
 } from "@/lib/jeongsi-lookup";
@@ -154,6 +155,8 @@ export function WonseoCardModal({
   const [cutoffCandidates, setCutoffCandidates] = useState<CutoffCandidatePreview[] | null>(null);
   const [findingSimilarCutoffs, setFindingSimilarCutoffs] = useState(false);
   const [cutoffSourceNote, setCutoffSourceNote] = useState<string | null>(null);
+  /** 정시에서 자동으로 채운 입결. 다른 전형으로 다시 불러올 때 앞 전형의 값이 남아 섞이지 않게 한다. */
+  const autoFilled = useRef<RecentResultYear[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -169,6 +172,7 @@ export function WonseoCardModal({
             recentResults: defaultRecentResultYears(jeongsi),
           },
     );
+    autoFilled.current = [];
     setNewFiles([]);
     setUniversityError(false);
     setGroupError(false);
@@ -217,15 +221,7 @@ export function WonseoCardModal({
     showToast(`${offering.admissionType} 전형 정보를 불러옵니다.`, "success");
 
     if (jeongsi) {
-      const rows = await fetchJeongsiCutoffs(university, department).catch(() => []);
-      const picked = pickJeongsiResultYears(rows, offering.admissionType, offering.recruitmentGroup);
-      if (picked.length > 0) {
-        setForm((f) => {
-          const byYear = new Map(f.recentResults.map((y) => [y.year, y]));
-          for (const y of picked) byYear.set(y.year, { ...y, myPosition: byYear.get(y.year)?.myPosition ?? "" });
-          return { ...f, recentResults: [...byYear.values()].sort((a, b) => Number(b.year) - Number(a.year)) };
-        });
-      }
+      await fillJeongsiResults(university, department, offering.admissionType, offering.recruitmentGroup).catch(() => 0);
       return;
     }
 
@@ -240,8 +236,29 @@ export function WonseoCardModal({
     }
   }
 
+  /** 정시 지난 입결만 채우고 채운 학년도 수를 돌려준다. */
+  async function fillJeongsiResults(university: string, department: string, type: string, group: string | null) {
+    const picked = pickJeongsiResultYears(await fetchJeongsiCutoffs(university, department), type, group);
+    const previous = autoFilled.current;
+    autoFilled.current = picked;
+    setForm((f) => ({ ...f, recentResults: replaceAutoFilled(f.recentResults, previous, picked) }));
+    return picked.length;
+  }
+
   /** 후보를 확인 모달에 띄운다. 하나도 없으면 안내만 하고 모달은 띄우지 않는다. */
-  function presentOfferingOptions(candidates: MergedOffering[]) {
+  async function presentOfferingOptions(candidates: MergedOffering[]) {
+    if (candidates.length === 0 && jeongsi) {
+      // 올해 정시 모집요강이 아직 없어도 지난 입결은 채울 수 있다.
+      const count = await fillJeongsiResults(
+        form.university.trim(),
+        form.department.trim(),
+        form.subCategory.trim() || "일반전형",
+        form.recruitmentGroup,
+      );
+      if (count > 0) showToast(`올해 모집요강은 없어서 지난 입결 ${count}개 학년도만 채웠습니다.`, "success");
+      else showToast("일치하는 모집요강과 지난 입결이 없습니다. 모집군과 학과 이름을 확인해 주세요.", "error");
+      return;
+    }
     if (candidates.length === 0) {
       showToast("일치하는 전형 정보를 찾을 수 없습니다. 직접 입력해주세요.", "error");
       return;
@@ -260,11 +277,9 @@ export function WonseoCardModal({
     const type = admissionType.trim();
     if (!uni || !dept || !type) return;
     const result = await findOfferingMatch(uni, dept, type, mode);
-    if (result.kind === "none") {
-      showToast("일치하는 전형 정보를 찾을 수 없습니다. 직접 입력해주세요.", "error");
-      return;
-    }
-    presentOfferingOptions(result.kind === "matched" ? [result.offering] : result.options);
+    await presentOfferingOptions(
+      result.kind === "none" ? [] : result.kind === "matched" ? [result.offering] : result.options,
+    );
   }
 
   /**
@@ -278,7 +293,7 @@ export function WonseoCardModal({
       jeongsi ? undefined : trackForOffering(form.category),
       mode,
     );
-    presentOfferingOptions(candidates);
+    await presentOfferingOptions(candidates);
   }
 
   /**

@@ -266,9 +266,9 @@ export function findScoreUniversity(name: string): ScoreUniversity | null {
   return SCORE_UNIVERSITIES.find((u) => u.name === key) ?? null;
 }
 
-const squash = (text: string) => text.replace(/[\s·ㆍ‧․.,\-()[\]<>]/g, "");
-/** 뒤에 붙은 전공·학제 표기를 뗀 이름(예: "건축공학과<4년>"). */
-const withoutSuffix = (text: string) => squash(text.replace(/[([<].*$/, ""));
+const squash = (text: string) => text.replace(/[\s·ㆍ・･‧․.,\-()[\]<>]/g, "");
+/** 뒤에 붙은 전공·학제 표기를 뗀 이름(예: "건축공학과<4년>", "전기전자공학부 전기공학전공"). */
+const withoutSuffix = (text: string) => squash(text.trim().replace(/[([<].*$| \S*전공$/, ""));
 
 /** 요강의 모집단위 이름과 정확히 맞을 때만 찾는다. 비슷한 이름을 짐작해서 고르지 않는다. */
 export function findScoreProgram(
@@ -333,6 +333,8 @@ export type CutComparison = {
   diff70: number | null;
   /** 만점이 서로 달라 비교하지 않은 해. */
   differentMax: boolean;
+  /** 한쪽 만점을 몰라 차이는 보여주되 만점을 확인해야 하는 해. */
+  unknownMax: boolean;
 };
 
 export function compareWithCuts(
@@ -342,9 +344,19 @@ export function compareWithCuts(
   return years.flatMap((y) => {
     const cuts = [parseScore(y.cut50), parseScore(y.cut70)];
     if (!cuts[0] && !cuts[1]) return [];
-    const differs = (cut: ReturnType<typeof parseScore>) => !!cut?.max && !!mine.max && cut.max !== mine.max;
+    // 컷의 만점을 몰라도 컷이 내 만점보다 크면(또는 반대면) 만점이 다른 것이 분명하다.
+    const differs = (cut: ReturnType<typeof parseScore>) =>
+      !!cut && (cut.max && mine.max ? cut.max !== mine.max : cut.score > (mine.max ?? Infinity) || mine.score > (cut.max ?? Infinity));
     const diff = (cut: ReturnType<typeof parseScore>) =>
       cut && !differs(cut) ? Math.round((mine.score - cut.score) * 100) / 100 : null;
-    return [{ year: y.year, diff50: diff(cuts[0]), diff70: diff(cuts[1]), differentMax: cuts.some(differs) }];
+    return [
+      {
+        year: y.year,
+        diff50: diff(cuts[0]),
+        diff70: diff(cuts[1]),
+        differentMax: cuts.some(differs),
+        unknownMax: cuts.some((cut) => !!cut && !differs(cut) && !(cut.max && mine.max)),
+      },
+    ];
   });
 }

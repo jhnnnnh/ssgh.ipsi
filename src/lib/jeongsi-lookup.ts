@@ -7,8 +7,11 @@ import type { AdmissionCutoff, AdmissionOffering, RecentResultYear } from "@/lib
 
 // 정시 모집요강·입결 조회. 정시 원서 카드와 정시 대입정보가 함께 쓴다.
 
-/** 모집요강은 "부경대", 입결은 "국립부경대"처럼 표기가 갈릴 수 있어 항상 두 이름으로 찾는다. */
-const bothNames = (university: string) => [university, altUniversity(university)];
+/** 모집요강은 "부경대", 입결은 "국립부경대"처럼 표기가 갈릴 수 있어 항상 두 이름으로 찾는다. "동아대학교"는 "동아대"로 본다. */
+const bothNames = (university: string) => {
+  const name = university.trim().replace(/대학교$/, "대");
+  return [name, altUniversity(name)];
+};
 
 /** "부경대"와 "국립부경대"가 둘 다 있으면 같은 대학이므로 짧은 쪽만 남긴다. */
 export function mergeUniversityNames(names: string[]): string[] {
@@ -136,4 +139,23 @@ export function pickJeongsiResultYears(
       },
     ];
   });
+}
+
+/**
+ * 카드의 입결 표에 새로 찾은 학년도를 채운다. 앞서 자동으로 채운 뒤 손대지 않은 학년도는 새 자료가 없으면 비우고,
+ * 직접 적은 학년도와 '나의 위치'는 그대로 둔다.
+ */
+export function replaceAutoFilled(
+  current: RecentResultYear[],
+  previous: RecentResultYear[],
+  next: RecentResultYear[],
+): RecentResultYear[] {
+  const same = (a: RecentResultYear, b: RecentResultYear) =>
+    JSON.stringify([a.year, a.group, a.enrollment, a.competitionRate, a.fillCount, a.cut50, a.cut70]) ===
+    JSON.stringify([b.year, b.group, b.enrollment, b.competitionRate, b.fillCount, b.cut50, b.cut70]);
+  const byYear = new Map(
+    current.map((y) => [y.year, previous.some((p) => same(p, y)) ? { ...emptyResultYear(y.year), myPosition: y.myPosition } : y]),
+  );
+  for (const y of next) byYear.set(y.year, { ...y, myPosition: byYear.get(y.year)?.myPosition ?? "" });
+  return [...byYear.values()].sort((a, b) => Number(b.year) - Number(a.year));
 }

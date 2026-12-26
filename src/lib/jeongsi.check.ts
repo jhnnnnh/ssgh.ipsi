@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { Roster, WonseoCard } from "./database.types";
 import { csatSummary, csatToForm, parseCsatForm } from "./csat-scores";
-import { mergeUniversityNames, pickJeongsiResultYears, type JeongsiCutoffRow } from "./jeongsi-lookup";
+import { mergeUniversityNames, pickJeongsiResultYears, replaceAutoFilled, type JeongsiCutoffRow } from "./jeongsi-lookup";
 import { buildJeongsiSections, computeJeongsiRankLabels, overbookedGroups, submittedInOrder } from "./wonseo-rank";
 import {
   buildChoiceColumns,
@@ -53,6 +53,11 @@ const picked = pickJeongsiResultYears(
   "일반전형", "가군",
 );
 assert.deepEqual(picked.map((y) => [y.year, y.group, y.cut70, y.cut50]), [["2026", "가군", "800/1000", ""], ["2025", "가군", "780/1000", ""]]);
+// 다른 전형으로 다시 불러오면 앞서 자동으로 채운 해는 비우고, 직접 적은 해와 나의 위치는 남긴다.
+const mine = picked.map((y) => ({ ...y, myPosition: "내 메모" }));
+const typed = { ...picked[0], year: "2024", cut70: "직접 적음" };
+const refilled = replaceAutoFilled([...mine, typed], picked, [{ ...picked[0], cut70: "700/1000" }]);
+assert.deepEqual(refilled.map((y) => [y.year, y.cut70, y.myPosition]), [["2026", "700/1000", "내 메모"], ["2025", "", "내 메모"], ["2024", "직접 적음", ""]]);
 assert.deepEqual(mergeUniversityNames(["국립부경대", "부경대", "국립한밭대"]), ["부경대", "국립한밭대"]);
 
 // 수능 성적: 빈칸은 null, 범위를 벗어나면 어느 칸인지 알린다.

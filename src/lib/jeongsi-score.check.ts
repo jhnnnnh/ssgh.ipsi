@@ -96,7 +96,10 @@ assert.equal(findScoreUniversity("동아대학교")?.name, "동아대");
 assert.equal(findScoreUniversity("경성대"), null);
 assert.equal(findScoreProgram(PNU, "디자인학과(시각디자인전공)"), "unsupported");
 assert.equal(findScoreProgram(PNU, "없는학과"), null);
-assert.equal(program(PNU, "전기전자공학부 전기공학전공".split(" ")[0]).needsScience, true);
+assert.equal(program(PNU, "전기전자공학부 전기공학전공").needsScience, true);
+assert.equal(findScoreProgram(PNU, "음악학과 성악전공"), "unsupported");
+assert.equal(program(PKNU, "고분자・화학소재공학부").label.includes("공과대학"), true);
+assert.equal(findScoreProgram(PNU, "첨단모빌리티자율전공"), null);
 
 // 빈칸은 0점이 아니라 빠진 항목으로 알린다. 0점은 정상 값이다.
 const noInput = calcJeongsiScore(PKNU, program(PKNU, "화학과"), null);
@@ -114,8 +117,13 @@ const year = (y: string, cut50: string, cut70: string) => ({ ...emptyResultYear(
 assert.deepEqual(
   compareWithCuts({ score: 720.5, max: 1000 }, [year("2026", "730/1000", "715.3"), year("2025", "600/800", ""), year("2024", "", "비공개")]),
   [
-    { year: "2026", diff50: -9.5, diff70: 5.2, differentMax: false },
-    { year: "2025", diff50: null, diff70: null, differentMax: true },
+    { year: "2026", diff50: -9.5, diff70: 5.2, differentMax: false, unknownMax: true },
+    { year: "2025", diff50: null, diff70: null, differentMax: true, unknownMax: false },
   ],
+);
+// 만점을 몰라도 컷이 내 만점을 넘으면 비교하지 않는다. 둘 다 만점을 알면 확인 표시가 없다.
+assert.deepEqual(
+  compareWithCuts({ score: 600, max: 800 }, [year("2026", "", "850"), year("2025", "", "590/800")]).map((c) => [c.diff70, c.differentMax, c.unknownMax]),
+  [[null, true, false], [10, false, false]],
 );
 console.log("jeongsi score ok");
