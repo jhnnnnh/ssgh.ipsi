@@ -8,12 +8,13 @@ import type { WonseoCard } from "@/lib/database.types";
 import {
   FIRST_RESULT_OPTIONS,
   STAGE_RESULT_OPTIONS,
+  addWaitlistSteps,
   applyResultChange,
   finalResult,
   isStaged,
   parseWaitlistInput,
   resultBadge,
-  waitlistInputText,
+  waitlistSteps,
   type CardResult,
   type ResultTone,
 } from "@/lib/wonseo-result";
@@ -107,13 +108,13 @@ export function WonseoResultBadge({
   const toggle = <K extends keyof CardResult>(key: K, value: CardResult[K]) =>
     change({ [key]: card[key] === value ? null : value } as Partial<CardResult>);
 
-  const waitlistText = waitlistInputText(card);
-  function commitWaitlist(raw: string) {
-    if (raw.trim() !== waitlistText) change(parseWaitlistInput(raw));
+  const steps = waitlistSteps(card);
+  /** 입력칸의 숫자를 칩으로 붙이고 칸을 비운다. 포커스는 그대로라 이어서 칠 수 있다. */
+  function addSteps(input: HTMLInputElement) {
+    if (!input.value.trim()) return;
+    change(addWaitlistSteps(steps, input.value));
+    input.value = "";
   }
-  const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") e.currentTarget.blur();
-  };
 
   const staged = isStaged(card);
   const stoppedAtStage1 = staged && card.stage1_result === "불합격";
@@ -212,15 +213,33 @@ export function WonseoResultBadge({
           )}
           {card.first_result === "예비" && (
             <Row label="예비 번호">
+              {steps.map((step, i) => (
+                <span key={`${i}-${step}`} className="inline-flex items-center gap-1">
+                  {i > 0 && <span className="text-slate-400" aria-hidden="true">→</span>}
+                  <button
+                    type="button"
+                    aria-label={`${step} 지우기`}
+                    onClick={() => change(parseWaitlistInput(steps.filter((_, j) => j !== i).join(" → ")))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 px-2 py-1 text-xs font-bold text-amber-700 hover:bg-amber-50"
+                  >
+                    {step}
+                    <X className="w-3 h-3 text-amber-500" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
               <input
-                key={waitlistText}
-                defaultValue={waitlistText}
-                placeholder="예: 11 → 4 (단계별 입력 가능)"
-                aria-label="예비 번호"
-                maxLength={60}
-                onBlur={(e) => commitWaitlist(e.target.value)}
-                onKeyDown={blurOnEnter}
-                className={`${INPUT} w-[220px]`}
+                placeholder={steps.length ? "다음 번호" : "예비 번호"}
+                inputMode="numeric"
+                enterKeyHint="enter"
+                aria-label="예비 번호 추가"
+                maxLength={30}
+                onBlur={(e) => addSteps(e.currentTarget)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  addSteps(e.currentTarget);
+                }}
+                className={`${INPUT} w-[84px]`}
               />
             </Row>
           )}
@@ -242,6 +261,19 @@ export function WonseoResultBadge({
               <Muted>발표 대기</Muted>
             )}
           </Row>
+          {final.value === "합격" && (
+            <Row label="">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={card.enrolled}
+                  onChange={() => change({ enrolled: !card.enrolled })}
+                  className="accent-indigo-600"
+                />
+                이 학교에 등록
+              </label>
+            </Row>
+          )}
         </div>
 
         {pending && (

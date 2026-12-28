@@ -27,11 +27,21 @@ import { WonseoTableView } from "@/components/teacher/WonseoTableView";
 import { WonseoListView } from "@/components/teacher/WonseoListView";
 import { exportWonseoExcel, exportWonseoListExcel } from "@/lib/wonseo-excel";
 import type { WonseoListRow, WonseoListSort } from "@/lib/wonseo-table-data";
+import { parseBirthDate } from "@/lib/birth-date";
+import { applyCardPatch } from "@/lib/wonseo-result";
 import type { AdmissionMode, Roster, WonseoCard } from "@/lib/database.types";
 
 type ViewMode = "cards" | "table" | "submittedTable";
 
-export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: AdmissionMode }) {
+export function WonseoManageTab({
+  roster,
+  mode,
+  onStudentPatch,
+}: {
+  roster: Roster[];
+  mode: AdmissionMode;
+  onStudentPatch: (studentId: string, patch: Partial<Roster>) => void;
+}) {
   const showToast = useToast();
   const confirm = useConfirm();
   const [selectedStudentId, setSelectedStudentId] = useState("");
@@ -111,13 +121,42 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
   };
 
   /** 표 칸에서 고친 값을 화면에 먼저 반영하고 DB에 저장한다. 실패하면 DB 값으로 되돌린다. */
-  async function patchCard(card: WonseoCard, patch: Partial<WonseoCard>) {
-    setAllCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, ...patch } : c)));
-    const { error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id).eq("updated_at", card.updated_at).select().single();
+  async function saveBirthDate(studentId: string, raw: string) {
+    const value = raw.trim() ? parseBirthDate(raw) : null;
+    if (raw.trim() && !value) {
+      showToast("생년월일은 080315처럼 입력해 주세요.", "error");
+      return;
+    }
+    const before = roster.find((r) => r.student_id === studentId)?.birth_date ?? null;
+    onStudentPatch(studentId, { birth_date: value });
+    const { error } = await supabase.from("roster").update({ birth_date: value }).eq("student_id", studentId);
     if (error) {
       showToast("저장에 실패했습니다.", "error");
+      onStudentPatch(studentId, { birth_date: before });
     }
+  }
+
+  const pendingSaves = useRef(new Map<string, Promise<string | null>>());
+  async function patchCard(card: WonseoCard, patch: Partial<WonseoCard>) {
+    setAllCards((prev) => applyCardPatch(prev, card, patch));
+    // 연달아 고쳐도 충돌하지 않게, 직전 저장이 돌려준 시각으로 이어서 저장한다.
+    const previous = pendingSaves.current.get(card.id);
+    const write = async () => {
+      const stamp = previous ? await previous : card.updated_at;
+      if (!stamp) return null;
+      const { data, error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id).eq("updated_at", stamp).select("updated_at").single();
+      if (error) {
+        showToast("저장에 실패했습니다.", "error");
+        return null;
+      }
+      return data.updated_at;
+    };
+    const task: Promise<string | null> = Promise.resolve().then(write);
+    pendingSaves.current.set(card.id, task);
+    await task;
+    if (pendingSaves.current.get(card.id) !== task) return;
     await reloadAll();
+    if (pendingSaves.current.get(card.id) === task) pendingSaves.current.delete(card.id);
   }
 
   useEffect(() => {
@@ -318,11 +357,11 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
                 roster={roster}
                 cards={allCards}
                 mode={mode}
-                onPatch={patchCard}
+                onPatch={patchCard} onBirthChange={saveBirthDate}
                 onShownChange={setListShown}
               />
             ) : (
-              <WonseoTableView roster={roster} cards={allCards} mode={mode} onPatch={patchCard} />
+              <WonseoTableView roster={roster} cards={allCards} mode={mode} onPatch={patchCard} onBirthChange={saveBirthDate} />
             )}
           </div>
         ) : (
@@ -344,7 +383,7 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
                 cards={allCards}
                 mode={mode}
                 variant="submitted"
-                onPatch={patchCard}
+                onPatch={patchCard} onBirthChange={saveBirthDate}
                 onShownChange={setListShown}
               />
             ) : (
@@ -353,7 +392,7 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
                 cards={allCards}
                 mode={mode}
                 variant="submitted"
-                onPatch={patchCard}
+                onPatch={patchCard} onBirthChange={saveBirthDate}
               />
             )}
           </div>

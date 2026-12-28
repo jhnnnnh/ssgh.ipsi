@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LEVEL_EMPHASIS_STYLE, LEVEL_OPTIONS } from "@/lib/wonseo-constants";
 import { InlineEditableDate, InlineEditableText } from "@/components/wonseo/WonseoCardView";
+import { CopyCell } from "@/components/teacher/CopyCell";
 import { WonseoResultBadge } from "@/components/wonseo/WonseoResultBadge";
 import { placePopup, popupHasFocus } from "@/lib/popup-position";
 import { scheduleText } from "@/lib/wonseo-table-data";
@@ -34,6 +35,16 @@ export function TextCell({ card, field, onPatch }: { card: WonseoCard; field: Te
       }}
       displayClassName={TEXT_CLASS}
       inputClassName={INPUT_CLASS}
+    />
+  );
+}
+
+export function ApplicationNumberCell({ card, onPatch }: { card: WonseoCard; onPatch: PatchCard }) {
+  return (
+    <CopyCell
+      value={card.application_number ?? ""}
+      label="수험번호"
+      onCommit={(value) => onPatch(card, { application_number: value || null })}
     />
   );
 }
@@ -179,7 +190,7 @@ export function CardFieldCell({ card, label, onPatch }: { card: WonseoCard; labe
     case "결과":
       return <ResultCell card={card} onPatch={onPatch} />;
     case "수험번호":
-      return <TextCell card={card} field="application_number" onPatch={onPatch} />;
+      return <ApplicationNumberCell card={card} onPatch={onPatch} />;
     case "일정":
       return <ScheduleCell card={card} onPatch={onPatch} />;
     default:

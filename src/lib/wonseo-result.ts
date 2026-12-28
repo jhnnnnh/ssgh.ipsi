@@ -3,7 +3,7 @@ import type { FirstResult, StageResult, WonseoCard } from "@/lib/database.types"
 /** 원서 카드의 발표 결과 칸들. DB 칸 이름 그대로다. */
 export type CardResult = Pick<
   WonseoCard,
-  "stage1_result" | "first_result" | "waitlist_number" | "waitlist_progress" | "waitlist_final" | "min_standard_failed"
+  "stage1_result" | "first_result" | "waitlist_number" | "waitlist_progress" | "waitlist_final" | "min_standard_failed" | "enrolled"
 >;
 
 type ResultSource = CardResult & Pick<WonseoCard, "selection_mode">;
@@ -32,6 +32,18 @@ export function parseWaitlistInput(raw: string): Pick<CardResult, "waitlist_numb
   // 숫자로 시작하지 않는 자유로운 메모는 그대로 충원 기록에 둔다.
   if (!m) return { waitlist_number: null, waitlist_progress: text || null };
   return { waitlist_number: Number(m[1]), waitlist_progress: m[2] || null };
+}
+
+/** 예비 번호를 순서대로 나눈 목록(예: ["23", "11", "4"]). 입력칸의 칩 하나가 숫자 하나다. */
+export function waitlistSteps(card: CardResult): string[] {
+  return waitlistInputText(card).split(/\s*(?:→|->)\s*/).filter(Boolean);
+}
+
+/** 칩 목록 뒤에 새로 친 글("8" 또는 "11 4", "11,4")을 붙여 저장할 값으로 만든다. */
+export function addWaitlistSteps(steps: string[], raw: string): Pick<CardResult, "waitlist_number" | "waitlist_progress"> {
+  const text = raw.trim();
+  const added = /^[\d번\s,>~/→-]+$/.test(text) ? (text.match(/\d+/g) ?? []) : text ? [text] : [];
+  return parseWaitlistInput([...steps, ...added].join(" → "));
 }
 
 /**
@@ -72,6 +84,7 @@ export function resultBadge(card: ResultSource): { label: string; tone: ResultTo
 export function resultText(card: ResultSource & { is_submitted: boolean }): string {
   if (!card.is_submitted) return "";
   const { label } = resultBadge(card);
+  if (card.enrolled) return `${label}(등록)`;
   return card.min_standard_failed ? `${label}(최저 미충족)` : label;
 }
 
@@ -87,6 +100,7 @@ export function applyResultChange(card: ResultSource, patch: Partial<CardResult>
     waitlist_progress: card.waitlist_progress,
     waitlist_final: card.waitlist_final,
     min_standard_failed: card.min_standard_failed,
+    enrolled: card.enrolled,
     ...patch,
   };
   if (!isStaged(card)) next.stage1_result = null;
@@ -102,7 +116,21 @@ export function applyResultChange(card: ResultSource, patch: Partial<CardResult>
   }
   // 최저 미충족 표시는 최초 발표가 불합격일 때만 의미가 있다. 체크 하나라 확인 없이 같이 지운다.
   if (next.first_result !== "불합격") next.min_standard_failed = false;
+  // 등록은 합격한 원서에만 남는다.
+  if (finalResult({ ...next, selection_mode: card.selection_mode }).value !== "합격") next.enrolled = false;
   return { next, wipes: wipesFirst || wipesWaitlist };
+}
+
+/** 저장 전에 화면 목록을 먼저 고친다. 등록을 고르면 그 학생의 다른 카드는 등록이 풀린다(DB 트리거와 같은 규칙). */
+export function applyCardPatch<T extends Pick<WonseoCard, "id" | "student_id" | "enrolled">>(
+  cards: T[],
+  target: T,
+  patch: Partial<WonseoCard>,
+): T[] {
+  return cards.map((c) => {
+    if (c.id === target.id) return { ...c, ...patch };
+    return patch.enrolled && c.student_id === target.student_id && c.enrolled ? { ...c, enrolled: false } : c;
+  });
 }
 
 export const FIRST_RESULT_OPTIONS: FirstResult[] = ["합격", "예비", "불합격"];

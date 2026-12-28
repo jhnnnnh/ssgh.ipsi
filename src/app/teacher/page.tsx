@@ -125,6 +125,7 @@ function TeacherDashboard() {
     loading: rosterLoading,
     error: rosterError,
     reload: reloadRoster,
+    patchStudent,
   } = useRoster(false, needsRoster);
   async function handleToggleAdminMode() {
     if (!profile) return;
@@ -333,7 +334,7 @@ function TeacherDashboard() {
           ) : (
             <>
               {tab === "status" && <StatusTab roster={roster} key={`${grade}-${classNo}`} />}
-              {tab === "wonseo" && <WonseoManageTab key={[grade, classNo, mode].join("-")} roster={roster} mode={mode} />}
+              {tab === "wonseo" && <WonseoManageTab key={[grade, classNo, mode].join("-")} roster={roster} mode={mode} onStudentPatch={patchStudent} />}
               {tab === "cutoffLookup" &&
                 (mode === "정시" ? <JeongsiLookupTab roster={roster} /> : <CutoffLookupTab roster={roster} />)}
               {tab === "admissionProbability" &&

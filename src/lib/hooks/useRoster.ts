@@ -77,8 +77,13 @@ export function useRoster(includeAccountStatus = false, enabled = true) {
     };
   }, [enabled, includeAccountStatus, instanceId, reload, supabase]);
 
+  // 화면에서 고친 값은 실시간 알림을 기다리지 않고 바로 반영해야 탭을 오가도 남는다.
+  const patchStudent = useCallback((studentId: string, patch: Partial<Roster>) => {
+    setRoster((prev) => prev.map((r) => (r.student_id === studentId ? { ...r, ...patch } : r)));
+  }, []);
+
   if (loadedScope !== scope) {
-    return { roster: [], passwordSetIds: new Set<string>(), loading: true, error: null, reload };
+    return { roster: [], passwordSetIds: new Set<string>(), loading: true, error: null, reload, patchStudent };
   }
-  return { roster, passwordSetIds, loading, error, reload };
+  return { roster, passwordSetIds, loading, error, reload, patchStudent };
 }

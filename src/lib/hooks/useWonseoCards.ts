@@ -12,7 +12,7 @@ import {
   computeSectionRankLabels,
 } from "@/lib/wonseo-rank";
 import type { AdmissionMode, ScheduleEvent, WonseoCard, WonseoImage, WonseoCardGroup } from "@/lib/database.types";
-import type { CardResult } from "@/lib/wonseo-result";
+import { applyCardPatch, type CardResult } from "@/lib/wonseo-result";
 
 /** 빈 구역에도 카드를 끌어다 놓을 수 있게 구역마다 두는 드롭 영역의 id 접두어. */
 export const SECTION_DROPPABLE_PREFIX = "section:";
@@ -381,12 +381,26 @@ export function useWonseoCards({
   /** 발표 결과는 버튼 한 번에 바로 바뀌어 보이도록 화면을 먼저 고치고 저장한다. */
   const saveResult = useCallback(
     async (card: WonseoCard, result: CardResult) => {
-      setCards((prev) => prev.map((item) => (item.id === card.id ? { ...item, ...result } : item)));
-      const { error } = await supabase.from("wonseo_cards").update(result).eq("id", card.id).eq("updated_at", card.updated_at).select("id").single();
-      if (error) {
-        onError("결과 저장에 실패했습니다.");
-      }
+      // 예비 번호를 연달아 입력해도 충돌하지 않게, 직전 저장이 돌려준 시각으로 이어서 저장한다.
+      const previous = pending.current.get(card.id);
+      setCards((prev) => applyCardPatch(prev, card, result));
+      const write = async () => {
+        const stamp = previous ? await previous : card.updated_at;
+        if (!stamp) return null;
+        const { data, error } = await supabase.from("wonseo_cards").update(result).eq("id", card.id).eq("updated_at", stamp).select("updated_at").single();
+        if (error) {
+          onError("결과 저장에 실패했습니다.");
+          return null;
+        }
+        return data.updated_at;
+      };
+      const task: Promise<string | null> = Promise.resolve().then(write);
+      pending.current.set(card.id, task);
+      await task;
+      // 뒤에 이어진 저장이 있으면 그쪽에서 다시 읽는다. 다시 읽기 전까지는 card.updated_at이 낡아서 기록을 남겨 둔다.
+      if (pending.current.get(card.id) !== task) return;
       await reloadCards();
+      if (pending.current.get(card.id) === task) pending.current.delete(card.id);
     },
     [onError, reloadCards, supabase],
   );

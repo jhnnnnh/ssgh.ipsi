@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/cn";
 import { CardFieldCell, type PatchCard } from "@/components/teacher/WonseoEditableCells";
-import { LEVEL_TABLE_CELL_STYLE } from "@/lib/wonseo-constants";
+import { CopyCell } from "@/components/teacher/CopyCell";
 import {
   WONSEO_SUBMITTED_TABLE_ROW_LABELS,
   WONSEO_TABLE_ROW_LABELS,
@@ -18,6 +18,7 @@ export function WonseoTableView({
   mode,
   variant = "all",
   onPatch,
+  onBirthChange,
 }: {
   roster: Roster[];
   cards: WonseoCard[];
@@ -27,7 +28,9 @@ export function WonseoTableView({
   variant?: "all" | "submitted";
   /** 칸에서 바로 고친 값을 카드에 저장한다. */
   onPatch: PatchCard;
+  onBirthChange: (studentId: string, raw: string) => void;
 }) {
+  const births = new Map(roster.map((r) => [r.student_id, r.birth_date ?? ""]));
   const rowLabels: readonly string[] =
     variant === "submitted" ? WONSEO_SUBMITTED_TABLE_ROW_LABELS : WONSEO_TABLE_ROW_LABELS;
   const data = variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards);
@@ -46,11 +49,11 @@ export function WonseoTableView({
   }
 
   return (
-    <div className="overflow-x-auto isolate">
+    <div className="overflow-x-auto isolate rounded-2xl border border-slate-200">
       <table className="text-xs border-collapse w-full table-fixed min-w-max">
         <colgroup>
-          <col className="w-16" />
-          <col className="w-16" />
+          <col className="w-24" />
+          <col className="w-20" />
           {columns.headers.map((h) => (
             <col key={h} className="w-[130px]" />
           ))}
@@ -61,9 +64,9 @@ export function WonseoTableView({
               <th
                 key={h}
                 className={cn(
-                  "bg-slate-900 text-white font-bold px-3 py-2.5 whitespace-nowrap sticky top-0 z-20",
-                  // 이름·구분 두 열은 좌우로 밀 때 고정한다(열 너비 w-16 = 4rem).
-                  i === 0 ? "left-0" : "left-16",
+                  "bg-slate-900 text-white font-bold px-3 py-2.5 text-left whitespace-nowrap sticky top-0 z-20",
+                  // 이름·구분 두 열은 좌우로 밀 때 고정한다(이름 열 너비 w-24 = 6rem).
+                  i === 0 ? "left-0" : "left-24",
                 )}
               >
                 {h}
@@ -72,7 +75,7 @@ export function WonseoTableView({
             {columns.headers.map((h) => (
               <th
                 key={h}
-                className="bg-slate-900 text-white font-bold px-3 py-2.5 whitespace-nowrap sticky top-0"
+                className="bg-slate-900 text-white font-bold px-3 py-2.5 text-left whitespace-nowrap sticky top-0"
               >
                 {h}
               </th>
@@ -80,9 +83,12 @@ export function WonseoTableView({
           </tr>
         </thead>
         <tbody>
-          {students.map((student) => (
+          {students.map((student, i) => (
             <StudentRows
               key={student.studentId}
+              first={i === 0}
+              birth={births.get(student.studentId) ?? ""}
+              onBirthChange={onBirthChange}
               student={student}
               cells={columns.cells(student.cards)}
               rowLabels={rowLabels}
@@ -96,11 +102,17 @@ export function WonseoTableView({
 }
 
 function StudentRows({
+  first,
+  birth,
+  onBirthChange,
   student,
   cells,
   rowLabels,
   onPatch,
 }: {
+  first: boolean;
+  birth: string;
+  onBirthChange: (studentId: string, raw: string) => void;
   student: { studentId: string; name: string; cards: WonseoCard[] };
   cells: (WonseoCard | undefined)[];
   rowLabels: readonly string[];
@@ -109,32 +121,34 @@ function StudentRows({
   return (
     <>
       {rowLabels.map((label, li) => (
-        <tr key={label} className={cn("border-t", li === 0 ? "border-slate-400" : "border-slate-100")}>
+        <tr
+          key={label}
+          // 학생 경계는 줄 테두리가 고정 칸·화면 배율에서 사라져서 칸마다 직접 긋는다.
+          className={cn(
+            li === 0 &&
+              !first &&
+              "[&>td]:shadow-[inset_0_2px_0_0_#cbd5e1] [&>td:nth-child(2)]:shadow-[inset_0_2px_0_0_#cbd5e1,1px_0_0_0_#e2e8f0]",
+          )}
+        >
           {li === 0 && (
             <td
               rowSpan={rowLabels.length}
-              className="bg-indigo-50 text-slate-800 font-bold text-center align-middle px-2 py-2 border-r border-slate-200 whitespace-nowrap sticky left-0 z-10"
+              className="bg-white text-slate-900 font-bold text-center align-middle px-2 py-2 whitespace-nowrap sticky left-0 z-10"
             >
               {student.name}
+              <span className="block text-[10px] font-normal text-slate-400">
+                <CopyCell value={birth} label="생년월일" className="text-center" onCommit={(v) => onBirthChange(student.studentId, v)} />
+              </span>
             </td>
           )}
-          <td className="text-slate-500 font-bold px-3 py-2 whitespace-nowrap sticky left-16 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
+          <td className="text-slate-400 font-semibold px-3 py-2 whitespace-nowrap sticky left-24 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
             {label}
           </td>
-          {cells.map((card, i) => {
-            const isLevel = label === "지원정도" && card;
-            return (
-              <td
-                key={i}
-                className={cn(
-                  "px-3 py-2 text-center break-words",
-                  isLevel ? `font-bold ${LEVEL_TABLE_CELL_STYLE[card.level]}` : "text-slate-700",
-                )}
-              >
-                {card ? <CardFieldCell card={card} label={label} onPatch={onPatch} /> : "-"}
-              </td>
-            );
-          })}
+          {cells.map((card, i) => (
+            <td key={i} className="px-3 py-2 break-words text-slate-700">
+              {card && <CardFieldCell card={card} label={label} onPatch={onPatch} />}
+            </td>
+          ))}
         </tr>
       ))}
     </>

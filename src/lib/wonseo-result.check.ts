@@ -1,16 +1,18 @@
 // 실행: npx tsx src/lib/wonseo-result.check.ts
 import assert from "node:assert/strict";
 import {
+  addWaitlistSteps,
   applyResultChange,
   finalResult,
   parseWaitlistInput,
   resultBadge,
   resultText,
   waitlistInputText,
+  waitlistSteps,
   waitlistTrail,
 } from "./wonseo-result";
 
-const empty = { stage1_result: null, first_result: null, waitlist_number: null, waitlist_progress: null, waitlist_final: null, min_standard_failed: false };
+const empty = { stage1_result: null, first_result: null, waitlist_number: null, waitlist_progress: null, waitlist_final: null, min_standard_failed: false, enrolled: false };
 const staged = { ...empty, selection_mode: "multi" as const };
 const single = { ...empty, selection_mode: "single" as const };
 
@@ -68,5 +70,20 @@ assert.equal(applyResultChange(minFail, {}).next.min_standard_failed, true);
 
 assert.equal(resultText({ ...minFail, is_submitted: true }), "불합격(최저 미충족)");
 assert.equal(resultText({ ...minFail, is_submitted: false }), "");
+
+// 예비 번호 칩: 숫자를 하나씩 또는 한꺼번에 덧붙이고, 빼면 남은 순서대로 저장한다
+assert.deepEqual(waitlistSteps(waiting), ["23", "11", "4"]);
+assert.deepEqual(addWaitlistSteps(["23"], "11, 4"), parsed(23, "11 → 4"));
+assert.deepEqual(addWaitlistSteps([], "23"), parsed(23, null));
+assert.deepEqual(addWaitlistSteps(["23", "11"].slice(1), ""), parsed(11, null));
+assert.deepEqual(addWaitlistSteps([], ""), parsed(null, null));
+
+// 등록은 합격한 원서에만 남는다
+const passed = { ...single, first_result: "합격" as const, enrolled: true };
+assert.equal(applyResultChange(passed, {}).next.enrolled, true);
+assert.equal(applyResultChange(passed, { first_result: "불합격" }).next.enrolled, false);
+assert.equal(applyResultChange({ ...waiting, waitlist_final: "합격" }, { enrolled: true }).next.enrolled, true);
+assert.equal(applyResultChange(waiting, { enrolled: true }).next.enrolled, false);
+assert.equal(resultText({ ...passed, is_submitted: true }), "최초합격(등록)");
 
 console.log("wonseo-result OK");

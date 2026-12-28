@@ -325,6 +325,7 @@ export function buildWonseoListColumns(
         "수험번호",
         submitted.map((r) => r.card.application_number ?? ""),
         8,
+        2.5, // 연필 아이콘 자리
       ),
       col(
         "일정",

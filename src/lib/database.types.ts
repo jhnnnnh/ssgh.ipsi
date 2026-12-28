@@ -36,6 +36,8 @@ export type Roster = {
   /** 이 학생의 원서 카드 목록에서 지망 순위를 드래그 순서로 자동 계산할지(켜짐, 기본값)
    *  각 카드마다 직접 텍스트로 입력할지(꺼짐)를 결정한다. */
   rank_auto_assign: boolean;
+  /** 합격자 조회용 생년월일(YYMMDD). 교사 화면에서만 보인다. */
+  birth_date?: string | null;
   created_at: string;
 };
 
@@ -140,6 +142,8 @@ export type WonseoCard = {
   waitlist_final: StageResult | null;
   /** 최초 발표 불합격이 수능최저 미충족 때문인지. 최초 발표가 불합격일 때만 true. */
   min_standard_failed: boolean;
+  /** 합격한 원서 중 등록한 곳. 학생당 1장(DB 트리거가 다른 카드의 표시를 푼다). */
+  enrolled: boolean;
   created_at: string;
   updated_at: string;
 };

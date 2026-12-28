@@ -18,8 +18,10 @@ import {
   ResultCell,
   ScheduleCell,
   TextCell,
+  ApplicationNumberCell,
   type PatchCard,
 } from "@/components/teacher/WonseoEditableCells";
+import { CopyCell } from "@/components/teacher/CopyCell";
 import type { AdmissionMode, Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
 
 const LEVELS: SupportLevel[] = ["상향", "소신", "적정", "하향"];
@@ -38,6 +40,7 @@ export function WonseoListView({
   variant = "all",
   onPatch,
   onShownChange,
+  onBirthChange,
 }: {
   roster: Roster[];
   cards: WonseoCard[];
@@ -48,6 +51,7 @@ export function WonseoListView({
   onPatch: PatchCard;
   /** 지금 보이는 줄(필터·정렬 적용)을 알린다. 엑셀 다운로드가 쓴다. */
   onShownChange: (shown: { rows: WonseoListRow[]; sort: WonseoListSort }) => void;
+  onBirthChange: (studentId: string, raw: string) => void;
 }) {
   const [filter, setFilter] = useState<WonseoListFilter>(EMPTY_FILTER);
   // 수시에서 고른 필터가 정시 목록을 비워 보이게 하지 않도록, 모드가 바뀌면 처음부터 고른다.
@@ -57,6 +61,7 @@ export function WonseoListView({
     setFilter(EMPTY_FILTER);
   }
   const submitted = variant === "submitted";
+  const births = useMemo(() => new Map(roster.map((r) => [r.student_id, r.birth_date ?? ""])), [roster]);
   const rows = useMemo(() => buildWonseoListRows(roster, cards, variant), [roster, cards, variant]);
   // 열 너비는 반 전체 원서 기준이라 탭·정렬·필터를 바꿔도 표가 흔들리지 않는다.
   const columns = useMemo(() => buildWonseoListColumns(roster, cards, variant, mode), [roster, cards, variant, mode]);
@@ -77,7 +82,11 @@ export function WonseoListView({
     );
   }
 
-  const tableWidthEm = columns.reduce((sum, c) => sum + c.widthEm, 0);
+  // 생년월일은 화면에서만 수험번호 앞에 둔다(합격자 조회에 둘이 같이 필요하다). 엑셀 열은 그대로다.
+  const viewColumns = submitted
+    ? columns.flatMap((c) => (c.label === "수험번호" ? [{ label: "생년월일", widthEm: 8 }, c] : [c]))
+    : columns;
+  const tableWidthEm = viewColumns.reduce((sum, c) => sum + c.widthEm, 0);
 
   return (
     <div className="space-y-3">
@@ -179,23 +188,26 @@ export function WonseoListView({
           <option value="level">지원정도순</option>
           {submitted && <option value="date">날짜순</option>}
         </select>
-        <span className="ml-auto text-xs text-slate-500">
-          <b className="text-slate-800">{shown.length}</b>건 / 전체 {rows.length}건
-        </span>
-        {/* 필터가 없을 때도 자리를 차지해 필터 줄이 움직이지 않게 한다. */}
-        <button
-          type="button"
-          onClick={() => setFilter(EMPTY_FILTER)}
-          tabIndex={filtered ? 0 : -1}
-          aria-hidden={!filtered}
-          className={cn(
-            "flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-500 hover:bg-white hover:text-slate-800",
-            !filtered && "invisible",
-          )}
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          초기화
-        </button>
+        {/* 건수와 초기화는 한 덩어리로 줄바꿈한다. 따로 두면 안 보이는 버튼만 빈 줄에 남는다. */}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs text-slate-500">
+            <b className="text-slate-800">{shown.length}</b>건 / 전체 {rows.length}건
+          </span>
+          {/* 필터가 없을 때도 자리를 차지해 필터 줄이 움직이지 않게 한다. */}
+          <button
+            type="button"
+            onClick={() => setFilter(EMPTY_FILTER)}
+            tabIndex={filtered ? 0 : -1}
+            aria-hidden={!filtered}
+            className={cn(
+              "flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-500 hover:bg-white hover:text-slate-800",
+              !filtered && "invisible",
+            )}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            초기화
+          </button>
+        </div>
       </div>
 
       {shown.length === 0 ? (
@@ -204,13 +216,13 @@ export function WonseoListView({
         <div className="overflow-x-auto isolate rounded-2xl border border-slate-200">
           <table className="text-xs border-collapse table-fixed" style={{ width: `${tableWidthEm}em` }}>
             <colgroup>
-              {columns.map((c) => (
+              {viewColumns.map((c) => (
                 <col key={c.label} style={{ width: `${c.widthEm}em` }} />
               ))}
             </colgroup>
             <thead>
               <tr>
-                {columns.map(({ label: h }, i) => (
+                {viewColumns.map(({ label: h }, i) => (
                   <th
                     key={h}
                     className={cn(
@@ -264,8 +276,11 @@ export function WonseoListView({
                     </td>
                     {submitted && (
                       <>
+                        <td className="px-3 py-2 text-[10px] text-slate-500">
+                          <CopyCell value={births.get(row.studentId) ?? ""} label="생년월일" onCommit={(v) => onBirthChange(row.studentId, v)} />
+                        </td>
                         <td className="px-3 py-2">
-                          <TextCell card={card} field="application_number" onPatch={onPatch} />
+                          <ApplicationNumberCell card={card} onPatch={onPatch} />
                         </td>
                         <td className="px-3 py-2">
                           <ScheduleCell card={card} onPatch={onPatch} />
