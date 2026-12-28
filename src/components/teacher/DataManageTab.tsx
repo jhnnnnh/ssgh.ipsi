@@ -17,7 +17,6 @@ export function DataManageTab() {
       <DataImportCard
         dataset="cutoffs"
         name="과거 입결"
-        description="표준 양식에 한 학년도의 수시 또는 정시 입결을 채워 올려 주세요. 전체 교체와 일부만 추가·수정 중에 고를 수 있습니다."
         scopeLabel={admissionYear}
         downloadTemplate={downloadCutoffTemplate}
         parse={parseAdmissionCutoffExcel}
@@ -26,7 +25,6 @@ export function DataManageTab() {
       <DataImportCard
         dataset="offerings"
         name="모집요강"
-        description="표준 양식에 한 학년도의 수시 또는 정시 모집요강을 채워 올려 주세요. 전체 교체와 일부만 추가·수정 중에 고를 수 있습니다. 원서 카드는 가장 최근 학년도의 수시 자료를 씁니다."
         scopeLabel={admissionYear}
         downloadTemplate={downloadOfferingTemplate}
         parse={parseAdmissionOfferingExcel}
@@ -36,7 +34,6 @@ export function DataManageTab() {
       <DataImportCard
         dataset="schoolResults"
         name="우리 학교 합불"
-        description="학교가 가진 수시 결과 엑셀을 그대로 골라도 됩니다. 반·번호·이름은 읽거나 저장하지 않으니, 원본을 외부 AI에 올리지 마세요."
         controls={
           <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700">
             지원 연도

@@ -33,11 +33,10 @@ async function request<T>(dataset: ImportDataset, body?: object): Promise<T> {
 
 /** 표준 양식 → 파일 선택 → 미리보기 → 반영 → 이력·복원. 데이터 관리의 자료 3종이 같이 쓴다. */
 export function DataImportCard<D extends ImportDataset>({
-  dataset, name, description, controls, scopeLabel, downloadTemplate, parse, describeRow,
+  dataset, name, controls, scopeLabel, downloadTemplate, parse, describeRow,
 }: {
   dataset: D;
   name: string;
-  description: string;
   /** 파일을 고르기 전에 정해야 하는 입력(예: 지원 연도). */
   controls?: React.ReactNode;
   scopeLabel: (year: number, period: string) => string;
@@ -200,12 +199,9 @@ export function DataImportCard<D extends ImportDataset>({
 
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-      <div>
-        <h3 className="flex items-center gap-2 font-bold text-slate-900">
-          <Database className="size-4" /> {name}
-        </h3>
-        <p className="mt-1 text-sm text-slate-600">{description}</p>
-      </div>
+      <h3 className="flex items-center gap-2 font-bold text-slate-900">
+        <Database className="size-4" /> {name}
+      </h3>
       {summary && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600" aria-label={`${name} 등록 상태`}>
           {summary.scopes.length === 0 && <li>등록된 자료가 없습니다.</li>}
