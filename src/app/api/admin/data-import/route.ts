@@ -1,3 +1,5 @@
+import { editValues, columnsFor, pageSize, tables, type Values } from "@/lib/import-records";
+import type { CutoffModelSourceRow } from "@/lib/admission-cut-model";
 import { requireAdmin } from "@/lib/supabase/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildAdmissionCutModel, fetchAdmissionCutoffModelSource } from "@/lib/admission-cut-model";
@@ -13,6 +15,14 @@ function failure(error: string, status = 400) {
   return Response.json({ error }, { status });
 }
 
+function modelFor(sourceRows:CutoffModelSourceRow[]):AdmissionCutModelRow|null {
+  const model=buildAdmissionCutModel(sourceRows);
+  if (!model.database.length || !model.bins.length) return null;
+  return {id:"current",database:model.database,bins:model.bins,competition_correction:model.competitionCorrection,
+    source_row_count:sourceRows.length,source_years:[...new Set(sourceRows.map(r=>r.year))].sort((a,b)=>a-b),
+    built_at:new Date().toISOString()};
+}
+
 export async function GET(request: Request) {
   const admin = await requireAdmin();
   if (!admin) return failure("권한이 없습니다.", 403);
@@ -24,6 +34,25 @@ export async function GET(request: Request) {
   // revision을 먼저 읽는다. 뒤에 건수가 바뀌면 반영 때 revision이 달라 거절된다.
   const { data: state, error: stateError } = await db.from("data_import_state").select("revision").eq("dataset", dataset).single();
   if (stateError) return failure("자료 상태를 불러오지 못했습니다.", 500);
+  if (params.has("page")) {
+    const year = Number(params.get("year")), period = params.get("period"), page = Number(params.get("page"));
+    if (!validImportScope(year,period) || (dataset==="schoolResults" && period!=="수시") ||
+        !Number.isSafeInteger(page) || page<0 || page>100000) return failure("조회 범위를 확인해 주세요.");
+    const school = dataset==="schoolResults";
+    const columns = ["id",...columnsFor(dataset).map(([k])=>k)].join(",");
+    let query = db.from(tables[dataset]).select(columns,{count:"exact"});
+    query = school ? query.filter("result_year","eq",year) : query.filter("year","eq",year).filter("admission_period","eq",period!);
+    const words = (params.get("q") ?? "").trim().slice(0,100).split(/\s+/).filter(Boolean);
+    const keys = school ? ["school_id","university","department","admission_type","category","main_type","final_stage"] : ["university","department","admission_type","track"];
+    for (const word of words) {
+      const safe=word.replace(/[^\p{L}\p{N}-]/gu,"");
+      if (!safe) return failure("검색어에 글자나 숫자를 입력해 주세요.");
+      query=query.or(keys.map(k=>k+".ilike.*"+safe+"*").join(","));
+    }
+    const result=await query.order("university").order("department").order("id").range(page*pageSize,(page+1)*pageSize-1);
+    if (result.error) return failure("등록 자료를 조회하지 못했습니다.",500);
+    return Response.json({rows:result.data,count:result.count,revision:state.revision},{headers:{"Cache-Control":"private, no-store"}});
+  }
   const [scopes, history, latest] = await Promise.all([
     db.rpc("data_import_scopes", { p_dataset: dataset }),
     db.from("data_import_history").select(historyFields).eq("dataset", dataset).order("applied_at", { ascending: false }).limit(20),
@@ -49,6 +78,38 @@ export async function POST(request: Request) {
   const db = createAdminClient();
 
   try {
+    if (body.action === "edit" || body.action === "delete" || body.action === "clear") {
+      const {year,period,revision}=body;
+      const all=body.action==="clear";
+      const id=all ? null : body.id;
+      if (!validImportScope(year,period) || (dataset==="schoolResults" && period!=="수시") ||
+        typeof revision!=="string" || !uuid.test(revision) || (!all && (typeof id!=="string" || !uuid.test(id))) || (all && (!Number.isInteger(body.count)||body.count<1))) return failure("작업 범위를 확인해 주세요.");
+      let patch: Values|null=null;
+      let old:Record<string,unknown>={};
+      if(!all){
+        const {data:row,error}=await db.from(tables[dataset]).select("*").eq("id",id).maybeSingle();
+        if(error || !row || rules.scope(row).year!==year || rules.scope(row).period!==period) return failure("대상 자료를 다시 확인해 주세요.",409);
+        old=row;
+        if(body.action==="edit"){
+          try { patch=editValues(dataset,old,body.patch); }
+          catch(err){ return failure((err as Error).message); }
+        }
+      }
+      let modelRow:AdmissionCutModelRow|null=null;
+      if(dataset==="cutoffs" && period==="수시"){
+        const current=await fetchAdmissionCutoffModelSource(db);
+        const source=current.filter(r=>all ? r.year!==year : r.id!==id);
+        const next={...old,...patch};
+        if(patch && next.track==="교과") source.push(next as CutoffModelSourceRow);
+        modelRow=modelFor(source);
+        if(!modelRow) return failure("계산기에 필요한 연속 4개년 입결이 사라져 변경할 수 없습니다.");
+      }
+      const {error}=await db.rpc("manage_imported_records",{p_dataset:dataset,p_actor:admin.id,p_year:year,p_period:period,
+        p_revision:revision,p_id:id,p_patch:patch,p_model:modelRow,p_count:all ? body.count : 1});
+      if(error?.code==="23505") return failure("같은 전형이 이미 등록되어 있습니다.",409);
+      if(error) throw error;
+      return Response.json({ok:true});
+    }
     if (body.action === "restore") {
       const { error } = await db.rpc("restore_data_import", { p_dataset: dataset, p_batch: body.batch });
       if (error) throw error;
@@ -110,14 +171,8 @@ export async function POST(request: Request) {
       const incomingNames = new Set(incoming.map(nameKey));
       const sourceRows = existing
         .filter((row) => row.year !== year || (merge && !incomingNames.has(nameKey(row)))).concat(incoming);
-      const model = buildAdmissionCutModel(sourceRows);
-      if (!model.database.length || !model.bins.length) return failure("교체 후 계산기에 필요한 연속 4개년 교과 입결이 부족합니다.");
-      modelRow = {
-        id: "current", database: model.database, bins: model.bins,
-        competition_correction: model.competitionCorrection, source_row_count: sourceRows.length,
-        source_years: [...new Set(sourceRows.map((row) => row.year))].sort((a, b) => a - b),
-        built_at: new Date().toISOString(),
-      };
+      modelRow=modelFor(sourceRows);
+      if(!modelRow) return failure("교체 후 계산기에 필요한 연속 4개년 교과 입결이 부족합니다.");
     }
     const { data, error } = await db.rpc("apply_data_import", {
       p_dataset: dataset, p_batch: body.batch, p_actor: admin.id, p_year: year, p_period: period,

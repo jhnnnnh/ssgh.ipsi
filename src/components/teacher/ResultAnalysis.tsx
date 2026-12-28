@@ -95,7 +95,7 @@ export function ResultAnalysis({ verification }: { verification: boolean }) {
     </div>
     {failed ? <button onClick={() => {setFailed(false);setAttempt(n=>n+1);}}>자료 조회 실패 · 다시 불러오기</button>
       : !rows ? <p>결과를 불러오는 중입니다.</p>
-      : verification ? <ForecastPanel results={rows} />
+      : verification ? <ForecastPanel results={rows} onChanged={()=>{setRows(undefined);setAttempt(n=>n+1);}} />
       : rows.length ? <ResultTable rows={rows}/> : <p className="text-sm">조회할 자료가 없습니다. 전체관리자가 데이터 관리에서 해당 학년도의 대교협 엑셀을 등록할 수 있습니다.</p>}
   </section>;
 }

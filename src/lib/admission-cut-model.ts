@@ -9,6 +9,7 @@ import {
 import type { Database } from "@/lib/database.types";
 
 export type CutoffModelSourceRow = {
+  id?: string;
   university: string;
   department: string;
   admission_type: string | null;
