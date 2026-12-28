@@ -1,4 +1,5 @@
 import { CSAT_ROWS, fieldKey } from "@/lib/csat-scores";
+import { MORE_UNIVERSITIES, isMathBonus, isScience } from "@/lib/jeongsi-score-universities";
 import type { RecentResultYear, StudentCsatScores } from "@/lib/database.types";
 
 // 2027학년도 정시 수능 환산점수. 대학이 공개한 모집요강의 산식만 옮겼고, 요강에 없는 규칙은 만들지 않는다.
@@ -11,13 +12,24 @@ type Scores = StudentCsatScores;
 export type ScoreProgram = {
   /** 모집단위를 목록에서 못 찾았을 때 직접 고르는 이름. */
   label: string;
-  max: number;
+  /** 만점. 대학이 밝히지 않았으면 null. */
+  max: number | null;
   units: string[];
   calc: (s: Scores) => Part[];
   /** 수학 선택과목이 가산점을 정하는 계열인지. */
   usesMathSubject?: boolean;
   /** 탐구 2과목 중 과학탐구가 1과목 이상 필요한 모집단위인지. */
   needsScience?: boolean;
+  /** 국어·수학·탐구를 표준점수 대신 백분위로 계산하는지. */
+  percentile?: boolean;
+  /** 탐구만 백분위로 계산하는지(변환표준점수). */
+  inquiryPercentile?: boolean;
+  /** 탐구를 1과목만 봐도 계산되는지. */
+  oneInquiry?: boolean;
+  /** 수학을 반영하지 않는지. */
+  noMath?: boolean;
+  /** 지원 조건이 맞지 않으면 알릴 말. */
+  warn?: (s: Scores) => string | null;
   /** 수능 말고 더 반영되는 것이 있어 이 점수만으로는 입결과 비교할 수 없는 경우. */
   partial?: string;
 };
@@ -38,8 +50,6 @@ export type ScoreUniversity = {
 
 /** 부동소수 오차로 한 자리 내려가지 않게 아주 작은 값을 더한 뒤 버린다. */
 const cut4 = (n: number) => Math.floor(n * 10000 + 1e-6) / 10000;
-const isScience = (subject: string | null) => /^(물리학|화학|생명과학|지구과학)/.test(subject ?? "");
-const isMathBonus = (s: Scores) => s.math_subject === "미적분" || s.math_subject === "기하";
 const list = (text: string) => text.split(",").map((t) => t.trim());
 
 // ---- 부산대 ----
@@ -118,7 +128,7 @@ const PNU: ScoreUniversity = {
       max: 1000,
       calc: (s) => pnuParts(s, [200, 300, 200, 300], true),
       units: list(
-        "건축학과,미래도시건축환경융합전공,바이오산업기계공학과,IT응용공학과,바이오환경에너지학과,조경학과,산업공학부,통계학과,AX융합학부,약학부,한의학전문대학원 학·석사통합과정",
+        "건축학과,미래도시건축환경융합전공,바이오산업기계공학과,IT응용공학과,바이오환경에너지학과,조경학과,산업공학부,통계학과,AX융합학부,약학부,한의학전문대학원 학·석사통합과정,한의학과",
       ),
     },
     {
@@ -255,14 +265,14 @@ const DONGA: ScoreUniversity = {
     },
     { label: "의예과", max: 800, calc: (s) => dongaParts(s, "과탐"), units: ["의예과"] },
   ],
-  unsupported: list("산업디자인학과,미술학과,음악학과,체육학과,태권도학과"),
+  unsupported: list("산업디자인학과,미술학과,미술학과 현대미술,미술학과 애니메이션웹툰미디어,미술학과 목조형가구,미술학과 도자예술,음악학과,체육학과,태권도학과"),
 };
 
-export const SCORE_UNIVERSITIES: ScoreUniversity[] = [PNU, PKNU, DONGA];
+export const SCORE_UNIVERSITIES: ScoreUniversity[] = [PNU, PKNU, DONGA, ...MORE_UNIVERSITIES];
 
 /** "국립부경대학교", "부경대", "부경대학교"를 같은 대학으로 본다. */
 export function findScoreUniversity(name: string): ScoreUniversity | null {
-  const key = name.trim().replace(/^국립/, "").replace(/대학교$/, "대");
+  const key = name.trim().replace(/^국립/, "").replace(/대학교$/, "대").replace(/교육대$/, "교대").replace("외국어대", "외대");
   return SCORE_UNIVERSITIES.find((u) => u.name === key) ?? null;
 }
 
@@ -296,13 +306,18 @@ export function calcJeongsiScore(
   program: ScoreProgram,
   scores: StudentCsatScores | null,
 ): ScoreResult {
+  const kind = program.percentile ? "percentile" : "standard";
+  const inquiryKind = university.usesPercentile || program.inquiryPercentile ? "percentile" : kind;
+  const hasInquiry = (key: "inquiry1" | "inquiry2") =>
+    !!scores?.[`${key}_subject`] && (scores[`${key}_${inquiryKind}`] ?? "") !== "";
   const missing = CSAT_ROWS.flatMap((row) => {
     const kinds: (keyof typeof KIND_LABEL)[] =
-      row.key === "korean" ? ["standard"]
-      : row.key === "math" ? (program.usesMathSubject ? ["subject", "standard"] : ["standard"])
+      row.key === "korean" ? [kind]
+      : row.key === "math" ? (program.noMath ? [] : program.usesMathSubject ? ["subject", kind] : [kind])
       : row.key === "english" || row.key === "history" ? ["grade"]
       : row.key === "second_language" ? []
-      : ["subject", university.usesPercentile ? "percentile" : "standard"];
+      : program.oneInquiry && hasInquiry(row.key === "inquiry1" ? "inquiry2" : "inquiry1") ? []
+      : ["subject", inquiryKind];
     return kinds
       .filter((kind) => (scores?.[fieldKey(row, kind)] ?? "") === "")
       .map((kind) => `${row.label} ${KIND_LABEL[kind]}`);
@@ -316,7 +331,7 @@ export function calcJeongsiScore(
     warning:
       program.needsScience && !isScience(scores.inquiry1_subject) && !isScience(scores.inquiry2_subject)
         ? "이 모집단위는 과학탐구를 1과목 이상 봐야 지원할 수 있어요."
-        : null,
+        : (program.warn?.(scores) ?? null),
   };
 }
 

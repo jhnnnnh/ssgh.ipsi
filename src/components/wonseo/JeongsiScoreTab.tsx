@@ -56,8 +56,8 @@ export function JeongsiScoreTab({
           )}
         </div>
         <p className="text-xs leading-relaxed text-slate-500">
-          수능 성적을 대학별 점수로 바꾸고 지난 합격선과의 차이를 보여줘요. 합격 확률은 아니에요. 지금은{" "}
-          {SCORE_UNIVERSITIES.map((u) => u.name).join("·")}만 자동으로 계산해요.
+          수능 성적을 대학별 점수로 바꾸고 지난 합격선과의 차이를 보여줘요. 합격 확률은 아니에요. 지금은
+          부산·울산·경남 {SCORE_UNIVERSITIES.length}개 대학을 자동으로 계산해요.
         </p>
       </Card>
       {target ? (
@@ -311,7 +311,8 @@ function ScoreDetail({
       {result.ok ? (
         <>
           <p className="text-slate-600">
-            <b className="text-xl text-slate-900">{result.total}</b> / {program.max}점
+            <b className="text-xl text-slate-900">{result.total}</b>
+            {program.max ? ` / ${program.max}점` : "점"}
           </p>
           <p className="leading-relaxed text-slate-600">
             {result.parts.map((p) => `${p.label} ${Math.round(p.value * 10000) / 10000}`).join(" + ")}
@@ -359,7 +360,7 @@ function OtherProgram({ scores }: { scores: StudentCsatScores | null }) {
           aria-label="대학"
           className={FIELD_CLASS}
         >
-          {SCORE_UNIVERSITIES.map((u) => (
+          {[...SCORE_UNIVERSITIES].sort((a, b) => a.name.localeCompare(b.name, "ko")).map((u) => (
             <option key={u.name}>{u.name}</option>
           ))}
         </select>
