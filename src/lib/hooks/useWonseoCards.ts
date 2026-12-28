@@ -11,7 +11,7 @@ import {
   computeJeongsiRankLabels,
   computeSectionRankLabels,
 } from "@/lib/wonseo-rank";
-import type { AdmissionMode, ScheduleEvent, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
+import type { AdmissionMode, ScheduleEvent, WonseoCard, WonseoImage, WonseoCardGroup } from "@/lib/database.types";
 import type { CardResult } from "@/lib/wonseo-result";
 
 /** 빈 구역에도 카드를 끌어다 놓을 수 있게 구역마다 두는 드롭 영역의 id 접두어. */
@@ -57,24 +57,33 @@ export function useWonseoCards({
     () => loadedCards.filter((c) => c.student_id === studentId && c.admission_period === mode),
     [loadedCards, mode, studentId],
   );
+  const scope = studentId + mode;
+  const activeScope = useRef(scope);
+  useEffect(() => { activeScope.current = scope; }, [scope]);
+  const [loadedScope, setLoadedScope] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const latestRequest = useRef(0);
   const [groups, setGroups] = useState<WonseoCardGroup[]>([]);
 
   const reloadCards = useCallback(async () => {
+    if (scope !== activeScope.current) return;
     const request = ++latestRequest.current;
     if (!studentId) {
       setCards([]);
       setGroups([]);
       return;
     }
-    const [{ data }, { data: groupData }] = await Promise.all([
+    setLoadFailed(false);
+    const [{ data, error }, { data: groupData, error: groupError }] = await Promise.all([
       supabase
         .from("wonseo_cards")
-        .select("*")
+        .select("*, wonseo_images(id, card_id, student_id, storage_path, created_at)")
         .eq("student_id", studentId)
         .eq("admission_period", mode)
         .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        .order("created_at", { referencedTable: "wonseo_images" })
+        .returns<(WonseoCard & { wonseo_images: WonseoImage[] })[]>(),
       supabase
         .from("wonseo_card_groups")
         .select("*")
@@ -84,9 +93,15 @@ export function useWonseoCards({
     ]);
     // 늦게 도착한 이전 요청이 지금 목록을 덮지 않게 한다.
     if (request !== latestRequest.current) return;
+    if (error || groupError) {
+      setLoadedScope("");
+      setLoadFailed(true);
+      return;
+    }
+    setLoadedScope(scope);
     setCards(data ?? []);
     setGroups(groupData ?? []);
-  }, [mode, studentId, supabase]);
+  }, [mode, scope, studentId, supabase]);
 
   const sections = useMemo(
     () => (mode === "정시" ? buildJeongsiSections(cards) : buildCardSections(cards, groups, ungroupedRanked)),
@@ -113,21 +128,13 @@ export function useWonseoCards({
         const before = previous.get(card.id);
         return !before || before.sort_order !== card.sort_order || before.group_id !== card.group_id;
       });
-      setCards(next);
-      if (changed.length === 0) return;
-
-      const results = await Promise.all(
-        changed.map((card) =>
-          supabase
-            .from("wonseo_cards")
-            .update({ sort_order: card.sort_order, group_id: card.group_id })
-            .eq("id", card.id),
-        ),
-      );
-      if (results.some((result) => result.error)) {
-        onError("순서 저장에 실패했습니다.");
-        await reloadCards();
-      }
+      if (!changed.length) return;
+      const { error } = await supabase.rpc("save_card_order", {
+        kind: "card",
+        items: changed.map(c => ({ id: c.id, pos: c.sort_order, gid: c.group_id, stamp: c.updated_at })),
+      });
+      if (error) onError("순서 저장에 실패했습니다. 최신 목록을 확인해 주세요.");
+      await reloadCards();
     },
     [cards, mode, onError, reloadCards, supabase],
   );
@@ -140,17 +147,18 @@ export function useWonseoCards({
   const deleteCard = useCallback(
     async (card: WonseoCard) => {
       const ok = await confirm({
-        message: `${card.university || "해당"} 원서 카드를 삭제하시겠습니까?`,
-        confirmLabel: "삭제",
-        danger: true,
+        message: `${card.university || "해당"} 원서 카드를 휴지통으로 옮길까요? 연결된 일정도 복원할 때까지 숨겨집니다.`,
+        confirmLabel: "휴지통으로 이동",
       });
       if (!ok) return;
-      const { error } = await supabase.from("wonseo_cards").delete().eq("id", card.id);
+      const { error } = await supabase.rpc("archive_change", {
+        sid: card.student_id, cid: card.id, operation: "archive", expected: card.updated_at,
+      });
       if (error) {
-        onError("삭제에 실패했습니다.");
+        onError("휴지통으로 옮기지 못했습니다. 최신 원서를 확인해 주세요.");
         return;
       }
-      onSuccess("삭제되었습니다.");
+      onSuccess("휴지통으로 옮겼습니다.");
       await reloadCards();
     },
     [confirm, onError, onSuccess, reloadCards, supabase],
@@ -163,9 +171,9 @@ export function useWonseoCards({
       const patch: { is_submitted: boolean; submitted_sort_order?: number } = { is_submitted: turningOn };
       if (turningOn) patch.submitted_sort_order = cards.filter((item) => item.is_submitted).length;
 
-      const { error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id);
+      const { error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id).eq("updated_at", card.updated_at).select("id").single();
       if (error) {
-        onError("저장에 실패했습니다.");
+        onError(error.code === "PGRST116" ? "다른 곳에서 정보가 변경되었습니다. 새로고침 후 다시 확인해 주세요." : "저장에 실패했습니다.");
         return;
       }
       await reloadCards();
@@ -251,7 +259,7 @@ export function useWonseoCards({
     async (group: WonseoCardGroup, name: string) => {
       const trimmed = name.trim().slice(0, 20);
       if (!trimmed || trimmed === group.name) return;
-      const { error } = await supabase.from("wonseo_card_groups").update({ name: trimmed }).eq("id", group.id);
+      const { error } = await supabase.from("wonseo_card_groups").update({ name: trimmed }).eq("id", group.id).eq("name", group.name).eq("is_ranked", group.is_ranked).select("id").single();
       if (error) {
         onError("이름을 바꾸지 못했습니다.");
         return;
@@ -266,9 +274,9 @@ export function useWonseoCards({
       const { error } = await supabase
         .from("wonseo_card_groups")
         .update({ is_ranked: !group.is_ranked })
-        .eq("id", group.id);
+        .eq("id", group.id).eq("name", group.name).eq("is_ranked", group.is_ranked).select("id").single();
       if (error) {
-        onError("저장에 실패했습니다.");
+        onError(error.code === "PGRST116" ? "다른 곳에서 정보가 변경되었습니다. 새로고침 후 다시 확인해 주세요." : "저장에 실패했습니다.");
         return;
       }
       await reloadCards();
@@ -284,10 +292,11 @@ export function useWonseoCards({
       const swapIndex = index + direction;
       if (index === -1 || swapIndex < 0 || swapIndex >= ordered.length) return;
       const reordered = arrayMove(ordered, index, swapIndex);
-      const results = await Promise.all(
-        reordered.map((g, i) => supabase.from("wonseo_card_groups").update({ sort_order: i }).eq("id", g.id)),
-      );
-      if (results.some((result) => result.error)) onError("순서 저장에 실패했습니다.");
+      const { error } = await supabase.rpc("save_card_order", {
+        kind: "group",
+        items: reordered.map((g, pos) => ({ id: g.id, pos, previous: g.sort_order })),
+      });
+      if (error) onError("그룹 순서 저장에 실패했습니다.");
       await reloadCards();
     },
     [groups, onError, reloadCards, supabase],
@@ -305,9 +314,9 @@ export function useWonseoCards({
         danger: true,
       });
       if (!ok) return;
-      const { error } = await supabase.from("wonseo_card_groups").delete().eq("id", group.id);
+      const { error } = await supabase.from("wonseo_card_groups").delete().eq("id", group.id).eq("name", group.name).eq("is_ranked", group.is_ranked).select("id").single();
       if (error) {
-        onError("삭제에 실패했습니다.");
+        onError("휴지통으로 옮기지 못했습니다. 최신 원서를 확인해 주세요.");
         return;
       }
       await reloadCards();
@@ -328,52 +337,56 @@ export function useWonseoCards({
         ...card,
         submitted_sort_order: index,
       }));
-      const byId = new Map(reordered.map((card) => [card.id, card]));
-      setCards((previous) => previous.map((card) => byId.get(card.id) ?? card));
-
-      const results = await Promise.all(
-        reordered.map((card) =>
-          supabase
-            .from("wonseo_cards")
-            .update({ submitted_sort_order: card.submitted_sort_order })
-            .eq("id", card.id),
-        ),
-      );
-      if (results.some((result) => result.error)) {
-        onError("순서 저장에 실패했습니다.");
-        await reloadCards();
-      }
+      const { error } = await supabase.rpc("save_card_order", {
+        kind: "submitted",
+        items: reordered.map(c => ({ id: c.id, pos: c.submitted_sort_order, stamp: c.updated_at })),
+      });
+      if (error) onError("접수 순서 저장에 실패했습니다.");
+      await reloadCards();
     },
     [onError, reloadCards, supabase],
   );
 
+  // 연달아 입력한 수험번호와 일정은 직전 저장이 반환한 시각으로 이어서 저장한다.
+  const pending = useRef(new Map<string, Promise<string | null>>());
   const saveSubmittedFields = useCallback(
     async (card: WonseoCard, fields: { applicationNumber: string; scheduleEvents: ScheduleEvent[] }) => {
-      const { error } = await supabase
-        .from("wonseo_cards")
-        .update({
-          application_number: fields.applicationNumber.trim() || null,
-          schedule_events: fields.scheduleEvents,
-        })
-        .eq("id", card.id);
-      if (error) {
-        onError("저장에 실패했습니다.");
-        return;
-      }
-      await reloadCards();
+      const previous = pending.current.get(card.id);
+      const write = async () => {
+        const stamp = previous ? await previous : card.updated_at;
+        if (!stamp) return null;
+        const { data, error } = await supabase.from("wonseo_cards")
+          .update({
+            application_number: fields.applicationNumber.trim() || null,
+            schedule_events: fields.scheduleEvents,
+          })
+          .eq("id", card.id).eq("updated_at", stamp).select().single();
+        if (error) {
+          onError(error.code === "PGRST116" ? "원서가 변경되었습니다. 입력 내용을 복사한 후 다시 열어 주세요." : "수험번호·일정 저장에 실패했습니다.");
+          return null;
+        }
+        if (pending.current.get(card.id) === task) {
+          setCards(rows => rows.map(c => c.id === card.id ? { ...c, ...data } : c));
+        }
+        return data.updated_at;
+      };
+      const task: Promise<string | null> = Promise.resolve().then(write);
+      pending.current.set(card.id, task);
+      await task;
+      if (pending.current.get(card.id) === task) pending.current.delete(card.id);
     },
-    [onError, reloadCards, supabase],
+    [onError, supabase],
   );
 
   /** 발표 결과는 버튼 한 번에 바로 바뀌어 보이도록 화면을 먼저 고치고 저장한다. */
   const saveResult = useCallback(
     async (card: WonseoCard, result: CardResult) => {
       setCards((prev) => prev.map((item) => (item.id === card.id ? { ...item, ...result } : item)));
-      const { error } = await supabase.from("wonseo_cards").update(result).eq("id", card.id);
+      const { error } = await supabase.from("wonseo_cards").update(result).eq("id", card.id).eq("updated_at", card.updated_at).select("id").single();
       if (error) {
         onError("결과 저장에 실패했습니다.");
-        await reloadCards();
       }
+      await reloadCards();
     },
     [onError, reloadCards, supabase],
   );
@@ -382,7 +395,7 @@ export function useWonseoCards({
     async (card: WonseoCard, text: string) => {
       const value = text.trim() || null;
       if (value === card.rank) return;
-      const { error } = await supabase.from("wonseo_cards").update({ rank: value }).eq("id", card.id);
+      const { error } = await supabase.from("wonseo_cards").update({ rank: value }).eq("id", card.id).eq("updated_at", card.updated_at).select("id").single();
       if (error) {
         onError("지망 칸 저장에 실패했습니다.");
         return;
@@ -415,6 +428,7 @@ export function useWonseoCards({
     moveGroup,
     deleteGroup,
     reloadCards,
+    cardStatus: loadFailed ? "error" as const : loadedScope === scope ? "ready" as const : "loading" as const,
     deleteCard,
     toggleSubmitted,
     reorderCards,

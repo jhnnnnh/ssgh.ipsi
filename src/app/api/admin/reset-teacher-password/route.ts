@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/supabase/require-admin";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient, isTeacherAccount } from "@/lib/supabase/admin";
 
 export async function POST(request: Request) {
   const admin = await requireAdmin();
@@ -17,6 +17,9 @@ export async function POST(request: Request) {
   }
 
   const adminClient = createAdminClient();
+  if (!await isTeacherAccount(adminClient, teacherId)) {
+    return NextResponse.json({ error: "교사 계정을 확인할 수 없습니다." }, { status: 400 });
+  }
   const { error } = await adminClient.auth.admin.updateUserById(teacherId, {
     password: newPassword,
   });

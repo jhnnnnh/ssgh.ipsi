@@ -28,6 +28,7 @@ export type RecruitmentGroup = "가군" | "나군" | "다군" | "군 구분 없�
 export type FavoriteCategory = "weekday" | "weekend";
 
 export type Roster = {
+  archived_at?: string | null;
   student_id: string;
   name: string;
   grade: number;
@@ -60,7 +61,13 @@ export type Profile = {
   created_at: string;
 };
 
+export type CanceledNote = {
+  id: string; student_id: string; grade: number; class_no: number; date: string; memo: string;
+};
+
 export type CounselingSlot = {
+  outcome: "completed" | "absent" | null;
+  revision?: number;
   id: string;
   date: string;
   /** 시간 슬롯이면 둘 다 값이 있고, "예비" 라벨 슬롯이면 둘 다 null(대신 label 사용). */
@@ -77,6 +84,10 @@ export type CounselingSlot = {
   class_no: number;
   created_at: string;
 };
+
+export type StudentCounselingSlot = Pick<
+  CounselingSlot, "id" | "date" | "start_time" | "end_time" | "label" | "is_booked"
+> & { is_mine: boolean };
 
 export type SlotFavorite = {
   id: string;
@@ -136,8 +147,22 @@ export type WonseoCard = {
 export type StageResult = "합격" | "불합격";
 export type FirstResult = "합격" | "예비" | "불합격";
 
-/** 우리 학교 학생들의 지난 수시 합불 결과(엑셀 업로드). 개인 식별 정보(반·번호·이름)는 저장하지 않는다. */
+export type Forecast = {
+  owner_id: string; source_id: string; student_id: string;
+  university: string; department: string; admission_type: string;
+  probability: number; inputs: import("./admission-probability-estimator").EstimatorInput;
+  model_date: string; saved_at: string; grade_source: string; retrospective: boolean;
+};
+export type ForecastLink = { owner_id: string; source_id: string; result_id: string };
+
+/** 학교 합불은 지원 연도 기준. 학번은 관리자 분석에서만 조회한다. */
 export type SchoolAdmissionResult = {
+  school_id: string | null;
+  category: string | null;
+  main_type: string | null;
+  converted_grade: number | null;
+  registration: string | null;
+  confirmed: boolean | null;
   id: string;
   result_year: number;
   region: string | null;
@@ -406,11 +431,13 @@ export type CalendarEventType = "wonseo_schedule" | "personal" | "class" | "grad
  * 중 캘린더에 추가한 건을 title/date/kind로 스냅샷 저장한다 — 카드 하나에 여러 건이 있을 수 있다.
  */
 export type CalendarEvent = {
+  kept_source_date: string | null;
+  kept_source_title: string | null;
   id: string;
   type: CalendarEventType;
   title: string | null;
   date: string | null;
-  /** wonseo_schedule 전용: schedule_events 배열 안 위치로 만든 안정적인 키. */
+  /** wonseo_schedule 전용: schedule_events 항목의 고유 ID. */
   kind: string | null;
   color: string;
   student_id: string | null;
@@ -451,6 +478,11 @@ export type Database = {
             >
           >;
         Update: Partial<Profile>;
+      } & NoRelationships;
+      canceled_counseling_notes: {
+        Row: CanceledNote;
+        Insert: never;
+        Update: never;
       } & NoRelationships;
       counseling_slots: {
         Row: CounselingSlot;
@@ -499,6 +531,16 @@ export type Database = {
         Row: StudentCsatScores;
         Insert: Pick<StudentCsatScores, "student_id"> & Partial<StudentCsatScores>;
         Update: Partial<StudentCsatScores>;
+      } & NoRelationships;
+      forecast_2027: {
+        Row: Forecast;
+        Insert: Omit<Forecast, "owner_id" | "saved_at">;
+        Update: never;
+      } & NoRelationships;
+      forecast_links: {
+        Row: ForecastLink;
+        Insert: Omit<ForecastLink, "owner_id">;
+        Update: never;
       } & NoRelationships;
       school_admission_results: {
         Row: SchoolAdmissionResult;
@@ -571,6 +613,27 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      analysis_results: { Args: { support_year: number }; Returns: SchoolAdmissionResult[] };
+      review_calendar_change: {
+        Args: { event_id: string; expected_stamp: string; source_date: string; source_title: string; apply_change: boolean };
+        Returns: undefined;
+      };
+      delete_checked_slots: {
+        Args: { items: { id: string; revision: number; day: string }[] };
+        Returns: undefined;
+      };
+      archive_list: {
+        Args: { sid: string | null; period: string | null; gr: number | null; cl: number | null };
+        Returns: { item_id: string; label: string; stamp: string }[];
+      };
+      archive_change: {
+        Args: { sid: string; cid: string | null; operation: "archive" | "restore" | "purge"; expected: string | null };
+        Returns: undefined;
+      };
+      save_card_order: {
+        Args: { kind: "group" | "submitted" | "card"; items: { id: string; pos: number; previous?: number; stamp?: string; gid?: string | null }[] };
+        Returns: undefined;
+      };
       apply_data_import: {
         Args: { p_dataset: string; p_batch: string; p_actor: string; p_year: number; p_period: string; p_filename: string;
           p_count: number; p_revision: string; p_model: AdmissionCutModelRow | null; p_merge: boolean };
@@ -592,13 +655,17 @@ export type Database = {
         Args: Record<string, never>;
         Returns: AdminWonseoOverviewRow[];
       };
+      student_counseling_slots: {
+        Args: Record<string, never>;
+        Returns: StudentCounselingSlot[];
+      };
       book_slot: {
         Args: { p_slot_id: string };
-        Returns: CounselingSlot;
+        Returns: undefined;
       };
       cancel_slot: {
         Args: { p_slot_id: string };
-        Returns: CounselingSlot;
+        Returns: undefined;
       };
       current_student_grade: {
         Args: Record<string, never>;

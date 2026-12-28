@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { TabLoading } from "@/components/ui/TabLoading";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -20,22 +22,23 @@ import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/providers/ToastProvider";
 import type { TabItem } from "@/components/ui/Tabs";
 import { StatusTab } from "@/components/teacher/StatusTab";
-import { WonseoManageTab } from "@/components/teacher/WonseoManageTab";
-import { CutoffLookupTab } from "@/components/wonseo/CutoffLookupTab";
-import { RosterTab } from "@/components/teacher/RosterTab";
-import { TeacherCalendarTab } from "@/components/teacher/TeacherCalendarTab";
-import { TeacherManageTab } from "@/components/teacher/TeacherManageTab";
-import { DataManageTab } from "@/components/teacher/DataManageTab";
-import { AdmissionProbabilityTab } from "@/components/teacher/AdmissionProbabilityTab";
-import { GradeOverviewTab } from "@/components/teacher/GradeOverviewTab";
 import { ChangePasswordModal } from "@/components/teacher/ChangePasswordModal";
 import { ManualHelpModal } from "@/components/teacher/ManualHelpModal";
 import { formatClassLabel } from "@/lib/student-id";
 import { useRoster } from "@/lib/hooks/useRoster";
 import { useAdmissionMode } from "@/lib/hooks/useAdmissionMode";
 import { useHashTab } from "@/lib/hooks/useHashTab";
-import { JeongsiLookupTab } from "@/components/wonseo/JeongsiLookupTab";
-import { JeongsiScoreTab } from "@/components/wonseo/JeongsiScoreTab";
+
+const WonseoManageTab = dynamic(() => import("@/components/teacher/WonseoManageTab").then(m => m.WonseoManageTab), { loading: TabLoading });
+const CutoffLookupTab = dynamic(() => import("@/components/wonseo/CutoffLookupTab").then(m => m.CutoffLookupTab), { loading: TabLoading });
+const RosterTab = dynamic(() => import("@/components/teacher/RosterTab").then(m => m.RosterTab), { loading: TabLoading });
+const TeacherCalendarTab = dynamic(() => import("@/components/teacher/TeacherCalendarTab").then(m => m.TeacherCalendarTab), { loading: TabLoading });
+const TeacherManageTab = dynamic(() => import("@/components/teacher/TeacherManageTab").then(m => m.TeacherManageTab), { loading: TabLoading });
+const DataManageTab = dynamic(() => import("@/components/teacher/DataManageTab").then(m => m.DataManageTab), { loading: TabLoading });
+const AdmissionProbabilityTab = dynamic(() => import("@/components/teacher/AdmissionProbabilityTab").then(m => m.AdmissionProbabilityTab), { loading: TabLoading });
+const GradeOverviewTab = dynamic(() => import("@/components/teacher/GradeOverviewTab").then(m => m.GradeOverviewTab), { loading: TabLoading });
+const JeongsiLookupTab = dynamic(() => import("@/components/wonseo/JeongsiLookupTab").then(m => m.JeongsiLookupTab), { loading: TabLoading });
+const JeongsiScoreTab = dynamic(() => import("@/components/wonseo/JeongsiScoreTab").then(m => m.JeongsiScoreTab), { loading: TabLoading });
 
 type TeacherTab =
   | "status"
@@ -83,12 +86,6 @@ function TeacherDashboard() {
   const { profile, refreshProfile, signOut } = useAuth();
   const { grade, classNo, isAdmin, canSwitchClass, classOptions, setActiveClass, loading } =
     useActiveClass();
-  const {
-    roster,
-    loading: rosterLoading,
-    error: rosterError,
-    reload: reloadRoster,
-  } = useRoster();
   const [pwModalOpen, setPwModalOpen] = useState(false);
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const [togglingAdmin, setTogglingAdmin] = useState(false);
@@ -104,7 +101,7 @@ function TeacherDashboard() {
     { key: "roster", label: "학생명단" },
     ...(isAdmin
       ? [
-          { key: "gradeOverview", label: "학년 현황" },
+          { key: "gradeOverview", label: canSwitchClass ? "학년 현황" : "담당 반 현황" },
           { key: "teachers", label: "교사 계정 관리" },
           { key: "cutoffs", label: "데이터 관리" },
         ]
@@ -121,8 +118,14 @@ function TeacherDashboard() {
         ? ` · ${formatClassLabel(grade, classNo)} 담임`
         : ""
   }`;
-  const needsRoster = tab === "wonseo" || tab === "cutoffLookup" || tab === "admissionProbability";
+  const needsRoster = tab === "status" || tab === "wonseo" || tab === "cutoffLookup" || tab === "admissionProbability";
 
+  const {
+    roster,
+    loading: rosterLoading,
+    error: rosterError,
+    reload: reloadRoster,
+  } = useRoster(false, needsRoster);
   async function handleToggleAdminMode() {
     if (!profile) return;
     setTogglingAdmin(true);
@@ -329,17 +332,17 @@ function TeacherDashboard() {
             </Card>
           ) : (
             <>
-              {tab === "status" && <StatusTab />}
-              {tab === "wonseo" && <WonseoManageTab roster={roster} mode={mode} />}
+              {tab === "status" && <StatusTab roster={roster} key={`${grade}-${classNo}`} />}
+              {tab === "wonseo" && <WonseoManageTab key={[grade, classNo, mode].join("-")} roster={roster} mode={mode} />}
               {tab === "cutoffLookup" &&
                 (mode === "정시" ? <JeongsiLookupTab roster={roster} /> : <CutoffLookupTab roster={roster} />)}
               {tab === "admissionProbability" &&
                 (mode === "정시" ? <JeongsiScoreTab roster={roster} /> : <AdmissionProbabilityTab roster={roster} />)}
-              {tab === "roster" && <RosterTab />}
+              {tab === "roster" && <RosterTab key={`${grade}-${classNo}`} />}
               {tab === "calendar" && <TeacherCalendarTab />}
             </>
           )}
-          {tab === "gradeOverview" && isAdmin && <GradeOverviewTab />}
+          {tab === "gradeOverview" && isAdmin && <GradeOverviewTab key={mode} mode={mode} />}
           {tab === "teachers" && isAdmin && <TeacherManageTab />}
           {tab === "cutoffs" && isAdmin && <DataManageTab />}
         </main>

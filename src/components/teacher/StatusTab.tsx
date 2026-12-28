@@ -38,7 +38,9 @@ import {
   timeRangesOverlap,
   todayDateString,
 } from "@/lib/time";
-import type { CounselingSlot } from "@/lib/database.types";
+import { CopySlots } from "./CopySlots";
+import { CounselingRecords, resultLabel } from "./CounselingRecords";
+import type { CounselingSlot, Roster } from "@/lib/database.types";
 
 const COMPACT_FIELD_CLASS =
   "w-20 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -55,7 +57,11 @@ function findOverlap(existing: CounselingSlot[], date: string, start: string, en
   );
 }
 
-export function StatusTab() {
+const pages = ["일정 관리", "학생별 상담 이력", "상담 현황"] as const;
+
+export function StatusTab({ roster }: { roster: Roster[] }) {
+  const [page, setPage] = useState<typeof pages[number]>("일정 관리");
+  const [student, setStudent] = useState("");
   const { grade, classNo } = useActiveClass();
   const { slots, loading: slotsLoading, error: slotsError, reload } = useCounselingSlots(
     grade != null && classNo != null ? { grade, classNo } : null,
@@ -101,7 +107,7 @@ export function StatusTab() {
     }, visibleDates[0]);
   }, [visibleDates, today]);
 
-  const activeDate = selectedDate ?? defaultDate;
+  const activeDate = selectedDate && visibleDates.includes(selectedDate) ? selectedDate : defaultDate;
 
   const daySlots = useMemo(
     () =>
@@ -112,7 +118,7 @@ export function StatusTab() {
   );
 
   const { setRef: setSlotCardRef, maxHeight: slotCardHeight } = useEqualHeights(
-    daySlots.map((s) => s.id).join("|"),
+    page + daySlots.map((s) => s.id + s.revision).join("|"),
     daySlots.length,
   );
 
@@ -128,6 +134,7 @@ export function StatusTab() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setFavoriteOverride(null);
+    setChecked(new Set());
   }, [activeDate]);
 
   function handleStartChange(value: string) {
@@ -266,35 +273,35 @@ export function StatusTab() {
   }
 
   async function deleteSelected() {
-    if (checked.size === 0) {
+    const selected = daySlots.filter(s => checked.has(s.id));
+    if (selected.length === 0) {
       showToast("삭제할 슬롯을 선택해 주세요.", "error");
       return;
     }
     const ok = await confirm({
-      message: `선택한 ${checked.size}개 슬롯을 삭제하시겠습니까? (예약 내역도 함께 삭제됩니다)`,
+      message: `선택한 ${selected.length}개 슬롯을 삭제하시겠습니까? (예약 내역도 함께 삭제됩니다)`,
       confirmLabel: "삭제",
       danger: true,
     });
     if (!ok) return;
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("counseling_slots")
-      .delete()
-      .in("id", Array.from(checked));
-    if (error) {
-      showToast("삭제에 실패했습니다.", "error");
-      return;
-    }
-    showToast("삭제되었습니다.", "success");
-    setChecked(new Set());
+    await deleteSlots(selected);
   }
 
   async function deleteOne(id: string) {
-    const ok = await confirm({ message: "이 슬롯을 삭제하시겠습니까?", danger: true });
-    if (!ok) return;
-    const supabase = createClient();
-    await supabase.from("counseling_slots").delete().eq("id", id);
-    showToast("삭제되었습니다.", "success");
+    const slot = daySlots.find(s => s.id === id);
+    if (slot && await confirm({ message: "이 슬롯과 예약 내역을 삭제하시겠습니까?", danger: true })) {
+      await deleteSlots([slot]);
+    }
+  }
+
+  async function deleteSlots(selected: typeof daySlots) {
+    const { error } = await createClient().rpc("delete_checked_slots", {
+      items: selected.map(s => ({ id: s.id, revision: s.revision ?? 0, day: s.date })),
+    });
+    if (error) showToast("삭제하지 못했습니다. 예약 변경 여부를 확인해 주세요.", "error");
+    else showToast("삭제되었습니다.", "success");
+    setChecked(new Set());
+    await reload();
   }
 
   function exportCsv() {
@@ -305,7 +312,7 @@ export function StatusTab() {
         s.date,
         s.label ?? formatTime(s.start_time!),
         s.label ? "" : formatTime(s.end_time!),
-        s.is_booked ? "예약됨" : "가능",
+        resultLabel(s),
         s.student_id ?? "",
         s.student_name ?? "",
         s.booked_at ? new Date(s.booked_at).toLocaleString("ko-KR") : "",
@@ -344,6 +351,19 @@ export function StatusTab() {
 
   return (
     <div className="space-y-6">
+      <nav aria-label="상담관리 메뉴" className="flex gap-1 border-b border-slate-200 overflow-x-auto">
+        {pages.map(name => (
+          <button key={name} aria-pressed={page === name} onClick={() => setPage(name)}
+            className={cn("shrink-0 px-3 py-2.5 text-sm font-bold border-b-2", page === name
+              ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:bg-slate-50")}>
+            {name}
+          </button>
+        ))}
+      </nav>
+      {page !== "일정 관리" ? (
+        <CounselingRecords roster={roster} slots={slots} summary={page === "상담 현황"} selected={student}
+          choose={id => { setStudent(id); setPage("학생별 상담 이력"); }} edit={setEditingSlot} />
+      ) : (
       <Card className="space-y-4">
         <div className="space-y-2">
           <div className="overflow-x-auto pb-1 -mx-1 px-1">
@@ -356,6 +376,10 @@ export function StatusTab() {
               onChange={handleAddDate}
               className="shrink-0 px-4 py-2 rounded-xl text-sm font-bold border transition whitespace-nowrap bg-white text-slate-600 border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"
             />
+            {daySlots.length > 0 && (
+              <CopySlots key={activeDate} source={daySlots.some(s => checked.has(s.id)) ? daySlots.filter(s => checked.has(s.id)) : daySlots}
+                onSaved={date => { handleAddDate(date); void reload(); }} />
+            )}
             <button
               onClick={() => setShowPastDates((v) => !v)}
               className={cn(
@@ -531,12 +555,13 @@ export function StatusTab() {
                     <span className="text-lg font-bold text-slate-900">{formatSlotDisplay(s)}</span>
                     {s.is_booked && (
                       <span className="whitespace-nowrap text-xs font-bold emphasis-title bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
-                        {s.student_id} {s.student_name}
+                        {s.student_id} {s.student_name} · {resultLabel(s)}
                       </span>
                     )}
                   </label>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
+                      aria-label="상담 결과·메모 수정"
                       onClick={() => setEditingSlot(s)}
                       className="text-slate-400 hover:text-indigo-600"
                     >
@@ -579,7 +604,8 @@ export function StatusTab() {
         )}
       </Card>
 
-      <EditSlotModal slot={editingSlot} onClose={() => setEditingSlot(null)} onSaved={reload} />
+      )}
+      <EditSlotModal slots={slots} roster={roster} slot={editingSlot} onClose={() => setEditingSlot(null)} onSaved={reload} />
       <FavoritesSettingsModal
         open={favoritesModalOpen}
         onClose={() => setFavoritesModalOpen(false)}

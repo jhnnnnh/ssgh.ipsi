@@ -18,11 +18,15 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
-  const { data: profile } = await admin
+  const { data: profile, error: lookupError } = await admin
     .from("profiles")
     .select("id")
+    .eq("role", "student")
     .eq("student_id", trimmedId)
     .maybeSingle();
+  if (lookupError) {
+    return NextResponse.json({ error: "학생 계정을 확인할 수 없습니다." }, { status: 500 });
+  }
 
   if (!profile) {
     return NextResponse.json({ ok: true, message: "이미 비밀번호가 설정되지 않은 상태입니다." });

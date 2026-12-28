@@ -33,6 +33,7 @@ export async function POST(request: Request) {
     .from("roster")
     .select("student_id, name")
     .eq("student_id", trimmedId)
+    .is("archived_at", null)
     .maybeSingle();
 
   if (rosterError) {

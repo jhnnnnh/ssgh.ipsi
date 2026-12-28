@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+import dynamic from "next/dynamic";
+import { TabLoading } from "@/components/ui/TabLoading";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -8,14 +10,15 @@ import { AppearanceSettingsButtons } from "@/components/settings/AppearanceSetti
 import { DashboardHeader } from "@/components/ui/DashboardHeader";
 import type { TabItem } from "@/components/ui/Tabs";
 import { SlotBookingTab } from "@/components/student/SlotBookingTab";
-import { WonseoTab } from "@/components/student/WonseoTab";
-import { CutoffLookupTab } from "@/components/wonseo/CutoffLookupTab";
-import { StudentCalendarTab } from "@/components/student/StudentCalendarTab";
-import { AdmissionProbabilityTab } from "@/components/teacher/AdmissionProbabilityTab";
 import { useAdmissionMode } from "@/lib/hooks/useAdmissionMode";
 import { useHashTab } from "@/lib/hooks/useHashTab";
-import { JeongsiLookupTab } from "@/components/wonseo/JeongsiLookupTab";
-import { JeongsiScoreTab } from "@/components/wonseo/JeongsiScoreTab";
+
+const WonseoTab = dynamic(() => import("@/components/student/WonseoTab").then(m => m.WonseoTab), { loading: TabLoading });
+const CutoffLookupTab = dynamic(() => import("@/components/wonseo/CutoffLookupTab").then(m => m.CutoffLookupTab), { loading: TabLoading });
+const StudentCalendarTab = dynamic(() => import("@/components/student/StudentCalendarTab").then(m => m.StudentCalendarTab), { loading: TabLoading });
+const AdmissionProbabilityTab = dynamic(() => import("@/components/teacher/AdmissionProbabilityTab").then(m => m.AdmissionProbabilityTab), { loading: TabLoading });
+const JeongsiLookupTab = dynamic(() => import("@/components/wonseo/JeongsiLookupTab").then(m => m.JeongsiLookupTab), { loading: TabLoading });
+const JeongsiScoreTab = dynamic(() => import("@/components/wonseo/JeongsiScoreTab").then(m => m.JeongsiScoreTab), { loading: TabLoading });
 
 type StudentTab = "consulting" | "wonseo" | "cutoffs" | "probability" | "calendar";
 
@@ -96,8 +99,8 @@ export default function StudentPage() {
           aria-labelledby={`app-tab-${tab}`}
           tabIndex={-1}
         >
-          {tab === "consulting" && <SlotBookingTab studentId={profile.student_id} />}
-          {tab === "wonseo" && <WonseoTab studentId={profile.student_id} mode={mode} />}
+          {tab === "consulting" && <SlotBookingTab key={profile.student_id} />}
+          {tab === "wonseo" && <WonseoTab key={mode} studentId={profile.student_id} mode={mode} />}
           {tab === "cutoffs" &&
             (mode === "정시" ? (
               <JeongsiLookupTab studentId={profile.student_id} />

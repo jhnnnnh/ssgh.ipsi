@@ -1,5 +1,8 @@
 "use client";
 
+import { WonseoLoadState } from "@/components/wonseo/WonseoLoadState";
+import { Archive } from "@/components/ui/Archive";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileSpreadsheet, GraduationCap, Layers, LayoutGrid, Star, Table2 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -66,6 +69,7 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
     moveGroup,
     deleteGroup,
     reloadCards,
+    cardStatus,
     deleteCard,
     toggleSubmitted,
     reorderCards,
@@ -92,21 +96,28 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
       .eq("admission_period", mode)
       .in("student_id", roster.map((r) => r.student_id));
 
+  const [tableStatus, setTableStatus] = useState<"loading" | "ready" | "error">("loading");
   const latestRequest = useRef(0);
   const reloadAll = async () => {
     const request = ++latestRequest.current;
-    const { data } = await fetchClassCards();
-    if (request === latestRequest.current) setAllCards(data ?? []);
+    const { data, error } = await fetchClassCards();
+    if (request !== latestRequest.current) return;
+    if (error) {
+      setTableStatus("error");
+      return;
+    }
+    setAllCards(data ?? []);
+    setTableStatus("ready");
   };
 
   /** 표 칸에서 고친 값을 화면에 먼저 반영하고 DB에 저장한다. 실패하면 DB 값으로 되돌린다. */
   async function patchCard(card: WonseoCard, patch: Partial<WonseoCard>) {
     setAllCards((prev) => prev.map((c) => (c.id === card.id ? { ...c, ...patch } : c)));
-    const { error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id);
+    const { error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id).eq("updated_at", card.updated_at).select().single();
     if (error) {
       showToast("저장에 실패했습니다.", "error");
-      await reloadAll();
     }
+    await reloadAll();
   }
 
   useEffect(() => {
@@ -114,15 +125,14 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
     setStudentView("all");
   }, [selectedStudentId]);
 
-  useEffect(() => {
-    if (viewMode === "table" || viewMode === "submittedTable") {
-      reloadAll();
-    } else {
-      // 표에서 고친 값이 카드 화면에도 보이도록 돌아올 때 다시 읽는다.
-      void reloadCards();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, mode, roster]);
+  function switchView(next: ViewMode) {
+    if (viewMode === next) return;
+    setTableStatus("loading");
+    setListShown({ rows: [], sort: "student" });
+    setViewMode(next);
+    if (next === "cards") void reloadCards();
+    else void reloadAll();
+  }
 
   function openCreate() {
     setEditingCard(null);
@@ -167,7 +177,7 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
       <Card className="space-y-5">
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => setViewMode("cards")}
+            onClick={() => switchView("cards")}
             className={cn(
               "shrink-0 whitespace-nowrap px-3.5 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5",
               viewMode === "cards"
@@ -179,7 +189,7 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
             <span>카드 보기</span>
           </button>
           <button
-            onClick={() => setViewMode("table")}
+            onClick={() => switchView("table")}
             className={cn(
               "shrink-0 whitespace-nowrap px-3.5 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5",
               viewMode === "table"
@@ -191,7 +201,7 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
             <span>전체 보기</span>
           </button>
           <button
-            onClick={() => setViewMode("submittedTable")}
+            onClick={() => switchView("submittedTable")}
             className={cn(
               "shrink-0 whitespace-nowrap px-3.5 py-2 rounded-xl text-sm font-bold transition flex items-center gap-1.5",
               viewMode === "submittedTable"
@@ -228,11 +238,12 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
                     onToggle={() => setStudentView((v) => (v === "all" ? "submitted" : "all"))}
                   />
                 )}
+                {selectedStudentId && <Archive key={selectedStudentId + mode} studentId={selectedStudentId} mode={mode} reload={reloadCards} />}
                 {selectedStudentId && mode === "정시" && <CsatScoresButton studentId={selectedStudentId} />}
               </div>
               {selectedStudentId && (
                 <WonseoCardToolbar
-                  hidden={studentView !== "all"}
+                  hidden={studentView !== "all" || cardStatus !== "ready"}
                   showRecentResults={showRecentResults}
                   onToggleRecentResults={() => setShowRecentResults((v) => !v)}
                                                       cardColumns={cardColumns}
@@ -243,7 +254,7 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
             </div>
 
             {selectedStudentId ? (
-              studentView === "submitted" ? (
+              cardStatus !== "ready" ? <WonseoLoadState status={cardStatus} retry={reloadCards} /> : studentView === "submitted" ? (
                 <SubmittedCardList
                   cards={cards}
                   gridClassName={gridClassName}
@@ -287,6 +298,8 @@ export function WonseoManageTab({ roster, mode }: { roster: Roster[]; mode: Admi
               </WonseoEmptyState>
             )}
           </>
+        ) : tableStatus !== "ready" ? (
+          <WonseoLoadState status={tableStatus} retry={() => { setTableStatus("loading"); void reloadAll(); }} />
         ) : viewMode === "table" ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">

@@ -2,7 +2,7 @@ import type ExcelJS from "exceljs";
 import { cleanFields, downloadTemplate, errorCollector, toNumber, validImportScope, type ParsedImport } from "@/lib/data-import-excel";
 import type { SchoolAdmissionResult } from "@/lib/database.types";
 
-/** 저장하는 열만 있다. 반·번호·이름·수험번호 같은 식별정보는 여기에 추가하지 않는다. */
+/** 기존 익명 표준양식. 대교협 원본의 추가 열은 별도로 처리한다. */
 export const schoolResultColumns = {
   result_year: "지원 연도", region: "지역", university: "대학명", admission_type: "세부유형", track: "계열",
   department: "모집단위", enrollment: "모집인원", final_stage: "최종단계", fail_reason: "불합격사유",
@@ -14,9 +14,11 @@ export type ParsedSchoolResultRow = Omit<SchoolAdmissionResult, "id" | "created_
 const REQUIRED_HEADERS = ["대학명", "모집단위", "최종단계"] as const;
 const FINAL_STAGES = ["합격", "충원합격", "불합격"];
 
-/** 서버와 브라우저가 같이 쓰는 검증. 아는 열만 남기므로 식별정보가 섞여 와도 저장되지 않는다. */
+/** 서버와 브라우저가 같이 쓰는 검증. 아는 열만 남기므로 이름과 수험번호는 저장되지 않는다. */
 export function cleanSchoolResultRow(input: unknown): ParsedSchoolResultRow {
-  const text = cleanFields(input, schoolResultColumns);
+  const text = cleanFields(input, { ...schoolResultColumns, school_id: "학번", category: "전형유형",
+    main_type: "전형명(대)", converted_grade: "내등급(환산)", registration: "등록여부" });
+  if (text.school_id && !/^[1-3]0[1-9](?:0[1-9]|[1-9]\d)$/.test(text.school_id)) throw new Error("학번 형식을 확인해 주세요.");
   const result_year = Number(text.result_year);
   if (!validImportScope(result_year, "수시")) throw new Error("지원 연도를 확인해 주세요.");
   if (!text.university || !text.department) throw new Error("대학명과 모집단위는 필수입니다.");
@@ -25,6 +27,8 @@ export function cleanSchoolResultRow(input: unknown): ParsedSchoolResultRow {
   }
   return {
     ...text,
+    converted_grade: Number(text.converted_grade) >= 1 && Number(text.converted_grade) <= 9 ? Number(text.converted_grade) : null,
+    confirmed: (input as { confirmed?: unknown }).confirmed === true,
     result_year,
     university: text.university,
     department: text.department,
@@ -54,10 +58,10 @@ function cellToString(v: ExcelJS.CellValue): string | null {
 
 /**
  * 학교 수시 결과 엑셀(첫 시트, 1행 헤더)을 읽는다. 열 순서가 파일마다 조금 달라도 되도록 헤더 이름으로
- * 열을 찾는다. 원본 파일을 그대로 골라도 되지만, 반·번호·이름 열은 읽지 않고 오류에도 셀 값을 적지 않는다.
+ * 열을 찾는다. 원본 파일을 그대로 골라도 되지만, 학년·반·번호만 학번으로 변환하고 이름은 저장하지 않는다.
  * "최초후보순위"는 병합 헤더 두 칸(유형·순위) 중 뒤 칸이 실제 순위 숫자다.
  */
-export async function parseSchoolResultsExcel(file: File, year: number): Promise<ParsedImport<ParsedSchoolResultRow>> {
+export async function parseSchoolResultsExcel(file: File, year: number, confirmed = false): Promise<ParsedImport<ParsedSchoolResultRow>> {
   if (!validImportScope(year, "수시")) throw new Error("지원 연도를 4자리 숫자로 입력해 주세요.");
   const ExcelJSLib = (await import("exceljs")).default;
   const workbook = new ExcelJSLib.Workbook();
@@ -72,6 +76,9 @@ export async function parseSchoolResultsExcel(file: File, year: number): Promise
   for (const name of REQUIRED_HEADERS) {
     if (!headers.includes(name)) throw new Error(`1행에서 ‘${name}’ 열을 찾을 수 없습니다. 파일 형식을 확인해 주세요.`);
   }
+  const second = sheet.getRow(2);
+  const twoHeaders = headers.includes("전형유형") && headers.includes("학년") &&
+    ["일반등급", "일반점수"].some(label => second.values && Object.values(second.values).includes(label));
   const get = (row: ExcelJS.Row, name: string) => {
     const col = name === "최초후보순위" ? headers.lastIndexOf(name) : headers.indexOf(name);
     return col < 0 ? null : cellToString(row.getCell(col).value);
@@ -89,7 +96,7 @@ export async function parseSchoolResultsExcel(file: File, year: number): Promise
     return value;
   };
   sheet.eachRow((line, index) => {
-    if (index === 1) return;
+    if (index === 1 || (twoHeaders && index === 2)) return;
     const data = Object.fromEntries(Object.entries(schoolResultColumns).map(([key, name]) => [key, get(line, name)]));
     if (Object.values(data).every((value) => value === null)) return;
     try {
@@ -103,7 +110,17 @@ export async function parseSchoolResultsExcel(file: File, year: number): Promise
       // 원본에 음수(예: -20) 같은 잘못된 모집인원이 섞여 있어 빈칸으로 둔다.
       const enrollment = Number(data.enrollment);
       if (data.enrollment !== null && !(enrollment > 0)) badEnrollment++;
+      const period = get(line, "모집시기");
+      if (period && !period.startsWith("수시")) throw new Error("수시 결과만 등록할 수 있습니다.");
+      const [g, c, n] = ["학년", "반", "번호"].map(h => get(line, h));
+      let school_id = null;
+      if (c && n && /^\d+$/.test(c) && /^\d+$/.test(n)) {
+        if (!g || !/^[1-3]$/.test(g) || +c < 1 || +c > 9 || +n < 1 || +n > 99) throw new Error("학년·반·번호를 확인해 주세요.");
+        school_id = g + "0" + Number(c) + String(Number(n)).padStart(2, "0");
+      }
       rows.push(cleanSchoolResultRow({
+        school_id, confirmed, category: get(line, "전형유형"), main_type: get(line, "전형명(대)"),
+        registration: get(line, "등록여부"), converted_grade: get(line, "내등급(환산)"),
         ...data,
         result_year: year,
         enrollment: enrollment > 0 ? Math.round(enrollment) : null,
@@ -116,7 +133,11 @@ export async function parseSchoolResultsExcel(file: File, year: number): Promise
   });
   const result = collector.result();
   if (!rows.length && !result.errorCount) throw new Error("읽을 수 있는 결과 행이 없습니다.");
-  const notes: string[] = [];
+  const identified = rows.filter(r => r.school_id);
+  const notes: string[] = [
+    (year + 1) + "학년도 " + (confirmed ? "확정본" : "집계 중") + " · 학번 확인 " + identified.length + "건 · " + new Set(identified.map(r => r.school_id)).size + "명",
+  ];
+  if (identified.length < rows.length) notes.push("학번이 없는 " + (rows.length - identified.length) + "건은 지원 건수에만 포함하며 학생별 집계와 예측 검증에서 제외합니다.");
   if (skipped) notes.push(`대학명이나 모집단위가 없는 ${skipped.toLocaleString()}행은 제외했습니다.`);
   if (badEnrollment) notes.push(`0 이하이거나 숫자가 아닌 모집인원 ${badEnrollment.toLocaleString()}건은 빈칸으로 두었습니다.`);
   if (nonNumeric) notes.push(`숫자가 아닌 후보순위·내신 ${nonNumeric.toLocaleString()}건은 빈칸으로 두었습니다.`);

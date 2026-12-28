@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { batchRefresh } from "../batch-refresh";
 import { createClient } from "@/lib/supabase/client";
 import { useActiveClass } from "@/components/providers/ActiveClassProvider";
-import type { Profile, Roster } from "@/lib/database.types";
+import type { Roster } from "@/lib/database.types";
 
-export function useRoster() {
+export function useRoster(includeAccountStatus = false, enabled = true) {
   const supabase = useMemo(() => createClient(), []);
   const { grade, classNo } = useActiveClass();
   // 이 훅을 여러 컴포넌트가 동시에 쓸 수 있어서(예: 상위 페이지와 그 안의 탭이 각자
@@ -13,14 +14,19 @@ export function useRoster() {
   // 런타임 에러로 화면이 통째로 죽는다. 훅 인스턴스마다 고유한 채널 이름을 쓴다.
   const instanceId = useId();
   const [roster, setRoster] = useState<Roster[]>([]);
-  const [studentProfiles, setStudentProfiles] = useState<Profile[]>([]);
+  const [passwordSetIds, setPasswordSetIds] = useState<Set<string>>(new Set());
+  const scope = enabled ? [grade, classNo].join("-") : "";
+  const [loadedScope, setLoadedScope] = useState(scope);
+  const latestRequest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    if (grade == null || classNo == null) {
+    const request = ++latestRequest.current;
+    setLoadedScope(scope);
+    if (!scope || grade == null || classNo == null) {
       setRoster([]);
-      setStudentProfiles([]);
+      setPasswordSetIds(new Set());
       setError(null);
       setLoading(false);
       return;
@@ -35,38 +41,44 @@ export function useRoster() {
           .eq("grade", grade)
           .eq("class_no", classNo)
           .order("student_id", { ascending: true }),
-        supabase.from("profiles").select("*").eq("role", "student"),
+        includeAccountStatus
+          ? supabase.from("profiles").select("student_id").eq("role", "student").like("student_id", `${grade}_${classNo}__`)
+          : null,
       ]);
+      if (request !== latestRequest.current) return;
       if (rosterResult.error) throw rosterResult.error;
-      if (profileResult.error) throw profileResult.error;
+      if (profileResult?.error) throw profileResult.error;
       setRoster(rosterResult.data ?? []);
-      setStudentProfiles(profileResult.data ?? []);
+      setPasswordSetIds(new Set(profileResult?.data?.flatMap((p) => p.student_id ? [p.student_id] : [])));
     } catch {
+      if (request !== latestRequest.current) return;
       setRoster([]);
-      setStudentProfiles([]);
+      setPasswordSetIds(new Set());
       setError("학생 명단을 불러오지 못했습니다. 다시 시도해 주세요.");
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
-  }, [classNo, grade, supabase]);
+  }, [classNo, grade, includeAccountStatus, scope, supabase]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
-    const channel = supabase
-      .channel(`roster_changes:${instanceId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "roster" }, () => void reload())
-      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, () => void reload())
-      .subscribe();
+    if (!enabled) return;
+    const batch = batchRefresh(reload);
+    const channel = supabase.channel("roster_changes:" + instanceId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "roster" }, batch.schedule);
+    if (includeAccountStatus) {
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, batch.schedule);
+    }
+    channel.subscribe();
     return () => {
-      supabase.removeChannel(channel);
+      batch.dispose();
+      void supabase.removeChannel(channel);
     };
-  }, [instanceId, reload, supabase]);
+  }, [enabled, includeAccountStatus, instanceId, reload, supabase]);
 
-  const passwordSetIds = useMemo(
-    () => new Set(studentProfiles.map((p) => p.student_id)),
-    [studentProfiles],
-  );
-
+  if (loadedScope !== scope) {
+    return { roster: [], passwordSetIds: new Set<string>(), loading: true, error: null, reload };
+  }
   return { roster, passwordSetIds, loading, error, reload };
 }

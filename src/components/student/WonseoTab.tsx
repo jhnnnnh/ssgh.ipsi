@@ -1,5 +1,8 @@
 "use client";
 
+import { WonseoLoadState } from "@/components/wonseo/WonseoLoadState";
+import { Archive } from "@/components/ui/Archive";
+
 import { useState } from "react";
 import { Layers } from "lucide-react";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -42,6 +45,7 @@ export function WonseoTab({ studentId, mode }: { studentId: string; mode: Admiss
     moveGroup,
     deleteGroup,
     reloadCards,
+    cardStatus,
     deleteCard,
     toggleSubmitted,
     reorderCards,
@@ -74,6 +78,7 @@ export function WonseoTab({ studentId, mode }: { studentId: string; mode: Admiss
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <div className="flex items-center gap-2 flex-wrap">
           <h3 className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">나의 {mode} 카드</h3>
+          <Archive key={studentId + mode} studentId={studentId} mode={mode} reload={reloadCards} />
           <SubmittedViewToggle
             active={view === "submitted"}
             count={cards.filter((c) => c.is_submitted).length}
@@ -82,7 +87,7 @@ export function WonseoTab({ studentId, mode }: { studentId: string; mode: Admiss
           {mode === "정시" && <CsatScoresButton studentId={studentId} />}
         </div>
         <WonseoCardToolbar
-          hidden={view !== "all"}
+          hidden={view !== "all" || cardStatus !== "ready"}
           showRecentResults={showRecentResults}
           onToggleRecentResults={() => setShowRecentResults((v) => !v)}
           cardColumns={cardColumns}
@@ -91,7 +96,7 @@ export function WonseoTab({ studentId, mode }: { studentId: string; mode: Admiss
         />
       </div>
 
-      {view === "submitted" ? (
+      {cardStatus !== "ready" ? <WonseoLoadState status={cardStatus} retry={reloadCards} /> : view === "submitted" ? (
         <SubmittedCardList
           cards={cards}
           gridClassName={gridClassName}

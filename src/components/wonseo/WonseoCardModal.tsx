@@ -144,6 +144,7 @@ export function WonseoCardModal({
   const jeongsi = mode === "정시";
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [existingImages, setExistingImages] = useState<WonseoImage[]>([]);
+  const savedCard = useRef<{ id: string; updated_at: string } | null>(null);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [universityError, setUniversityError] = useState(false);
@@ -173,6 +174,7 @@ export function WonseoCardModal({
           },
     );
     autoFilled.current = [];
+    savedCard.current = null;
     setNewFiles([]);
     setUniversityError(false);
     setGroupError(false);
@@ -368,7 +370,8 @@ export function WonseoCardModal({
 
   async function handleRemoveExistingImage(img: WonseoImage) {
     const supabase = createClient();
-    await supabase.from("wonseo_images").delete().eq("id", img.id);
+    const { error } = await supabase.from("wonseo_images").delete().eq("id", img.id).select("id").single();
+    if (error) return showToast("첨부파일을 삭제하지 못했습니다.", "error");
     await deleteWonseoImageFile(img.storage_path);
     setExistingImages((prev) => prev.filter((i) => i.id !== img.id));
   }
@@ -419,44 +422,47 @@ export function WonseoCardModal({
       updated_at: new Date().toISOString(),
     };
 
-    let cardId = editingCard?.id ?? null;
-
-    if (cardId) {
-      const { error } = await supabase.from("wonseo_cards").update(payload).eq("id", cardId);
-      if (error) {
-        showToast("저장에 실패했습니다.", "error");
-        setSaving(false);
-        return;
-      }
-    } else {
-      const { data, error } = await supabase
-        .from("wonseo_cards")
-        .insert({ ...payload, sort_order: nextSortOrder ?? 0 })
-        .select("id")
-        .single();
-      if (error || !data) {
-        showToast("저장에 실패했습니다.", "error");
-        setSaving(false);
-        return;
-      }
-      cardId = data.id;
+    // 첨부만 실패해 다시 저장할 때 같은 원서가 두 번 생기지 않게 한다.
+    const target = savedCard.current ?? editingCard;
+    const query = target
+      ? supabase.from("wonseo_cards").update(payload).eq("id", target.id).eq("updated_at", target.updated_at)
+      : supabase.from("wonseo_cards").insert({ ...payload, sort_order: nextSortOrder ?? 0 });
+    const { data, error } = await query.select("id, updated_at").single();
+    if (error || !data) {
+      showToast(error?.code === "PGRST116" ? "다른 곳에서 바뀐 원서입니다. 입력 내용을 복사한 후 다시 열어 주세요." : "저장에 실패했습니다.", "error");
+      setSaving(false);
+      return;
     }
-
+    savedCard.current = data;
+    const cardId = data.id;
+    const failed: File[] = [];
     for (const file of newFiles) {
       const path = buildStoragePath(studentId, cardId, file);
       try {
         await uploadWonseoImage(path, file);
-        await supabase.from("wonseo_images").insert({
+        const linked = await supabase.from("wonseo_images").insert({
           card_id: cardId,
           student_id: studentId,
           storage_path: path,
-        });
+        }).select().single();
+        if (linked.error) {
+          await deleteWonseoImageFile(path);
+          failed.push(file);
+        } else {
+          setExistingImages(prev => [...prev, linked.data]);
+        }
       } catch {
-        showToast(`${file.name} 업로드에 실패했습니다.`, "error");
+        failed.push(file);
       }
     }
 
     setSaving(false);
+    setNewFiles(failed);
+    if (failed.length) {
+      showToast("원서는 저장됐지만 일부 첨부파일이 누락됐습니다. 다시 저장해 주세요.", "error");
+      onSaved();
+      return;
+    }
     showToast("저장되었습니다.", "success");
     onSaved();
     onClose();

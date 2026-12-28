@@ -1,15 +1,8 @@
 import { createClient } from "@/lib/supabase/client";
+import { compareSchedule } from "./calendar-review";
 import { DEFAULT_EVENT_COLOR } from "@/lib/calendar-constants";
 
-export type ScheduleItem = {
-  /** schedule_events 항목의 고유 id를 그대로 쓴다 — 나중에 다른 항목을 지우거나
-   * 순서를 바꿔도 "이미 캘린더에 추가됨" 표시가 엉키지 않는다. */
-  kind: string;
-  label: string;
-  /** "YYYY-MM-DD" */
-  date: string;
-  added: boolean;
-};
+export type ScheduleItem = NonNullable<ReturnType<typeof compareSchedule>>;
 
 export type CardScheduleGroup = {
   cardId: string;
@@ -26,13 +19,15 @@ export type CardScheduleGroup = {
 /**
  * "내 원서 일정" 팝업의 목록을 만든다. "접수한 원서"(is_submitted=true)로 표시된 카드의
  * schedule_events(자유롭게 추가한 일정) 중 날짜가 "YYYY-MM-DD" 형식으로 확정된 항목만 모아
- * 보여준다. 이미 캘린더에 넣은 항목은 added:true로 표시해 중복 추가를 막는다. 학생 모드는
+ * 보여준다. 이미 캘린더에 넣은 항목은 원서와 비교해 중복 추가를 막는다. 학생 모드는
  * studentId만, 교사 모드는 classScope만 넘긴다.
  */
 export async function findWonseoScheduleGroups({
   studentId,
   classScope,
+  createdBy,
 }: {
+  createdBy: string;
   studentId?: string;
   classScope?: { grade: number; classNo: number };
 }): Promise<CardScheduleGroup[]> {
@@ -84,24 +79,20 @@ export async function findWonseoScheduleGroups({
   const cardIds = cards.map((c) => c.id);
   const { data: existing, error: existingError } = await supabase
     .from("calendar_events")
-    .select("wonseo_card_id, kind")
+    .select("id, updated_at, wonseo_card_id, kind, date, title, kept_source_date, kept_source_title")
+    .eq("created_by", createdBy)
     .eq("type", "wonseo_schedule")
     .in("wonseo_card_id", cardIds);
   if (existingError) throw existingError;
 
-  const addedSchedule = new Set((existing ?? []).map((e) => `${e.wonseo_card_id}::${e.kind}`));
+  const addedSchedule = new Map((existing ?? []).map((e) => [`${e.wonseo_card_id}::${e.kind}`, e]));
 
   const groups: CardScheduleGroup[] = [];
   cards.forEach((card) => {
     if (!card.university) return;
-    const items: ScheduleItem[] = (card.schedule_events ?? [])
-      .filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s.date))
-      .map((s) => ({
-        kind: s.id,
-        label: s.label || "일정",
-        date: s.date,
-        added: addedSchedule.has(`${card.id}::${s.id}`),
-      }));
+    const items = (card.schedule_events ?? [])
+      .map(s => compareSchedule(addedSchedule.get(card.id + "::" + s.id), card.university!, s))
+      .filter((s): s is ScheduleItem => s !== null);
     if (items.length === 0) return;
 
     const cls = gradeByStudent.get(card.student_id);

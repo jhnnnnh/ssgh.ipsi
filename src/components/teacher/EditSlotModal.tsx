@@ -7,13 +7,17 @@ import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useConfirm } from "@/components/providers/ConfirmProvider";
 import { autoFormatTime, isValidTime } from "@/lib/time";
-import type { CounselingSlot } from "@/lib/database.types";
+import { studentRecords } from "./CounselingRecords";
+import type { CounselingSlot, Roster } from "@/lib/database.types";
 
 export function EditSlotModal({
+  slots, roster,
   slot,
   onClose,
   onSaved,
 }: {
+  slots: CounselingSlot[];
+  roster: Roster[];
   slot: CounselingSlot | null;
   onClose: () => void;
   onSaved: () => void;
@@ -24,6 +28,7 @@ export function EditSlotModal({
   const [end, setEnd] = useState("");
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
+  const [outcome, setOutcome] = useState<CounselingSlot["outcome"]>(null);
   const [memo, setMemo] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -34,11 +39,14 @@ export function EditSlotModal({
       setEnd(slot.end_time ? slot.end_time.slice(0, 5) : "");
       setStudentId(slot.student_id ?? "");
       setStudentName(slot.student_name ?? "");
+      setOutcome(slot.outcome ?? null);
       setMemo(slot.memo ?? "");
     }
   }, [slot]);
 
   if (!slot) return null;
+  const prior = studentRecords(slots, studentId.trim()).filter(s => s.memo && s.id !== slot.id &&
+    (s.date < slot.date || (s.date === slot.date && (s.start_time ?? "24") < (slot.start_time ?? "24"))));
   const isLabelSlot = slot.label != null;
 
   async function saveSlot(studentIdValue: string, studentNameValue: string) {
@@ -46,31 +54,45 @@ export function EditSlotModal({
       showToast("올바른 시간 형식(HH:MM), 종료 > 시작을 확인해 주세요.", "error");
       return false;
     }
-    setSaving(true);
     const trimmedId = studentIdValue.trim();
     const trimmedName = studentNameValue.trim();
     const willBeBooked = Boolean(trimmedId && trimmedName);
+    if (Boolean(trimmedId) !== Boolean(trimmedName) || (willBeBooked &&
+        !roster.some(r => r.student_id === trimmedId && r.name === trimmedName) && (trimmedId !== slot!.student_id || trimmedName !== slot!.student_name))) {
+      showToast("담당 반 학생의 학번과 이름을 확인해 주세요.", "error");
+      return false;
+    }
+    if (willBeBooked && trimmedId !== slot!.student_id && slot!.is_booked) {
+      showToast("학생을 바꾸려면 기존 예약을 먼저 취소해 주세요.", "error");
+      return false;
+    }
+    setSaving(true);
     const supabase = createClient();
     const { error } = await supabase
       .from("counseling_slots")
       .update({
         ...(isLabelSlot ? {} : { start_time: start, end_time: end }),
+        outcome: willBeBooked ? outcome : null,
         is_booked: willBeBooked,
         student_id: willBeBooked ? trimmedId : null,
         student_name: willBeBooked ? trimmedName : null,
         booked_at: willBeBooked ? (slot!.booked_at ?? new Date().toISOString()) : null,
         memo: memo.trim() || null,
       })
-      .eq("id", slot!.id);
+      .eq("id", slot!.id).eq("revision", slot!.revision ?? 0).select("id").single();
     setSaving(false);
     if (error) {
-      showToast("저장에 실패했습니다.", "error");
+      showToast(["23P01","P0001"].includes(error.code) ? error.message : "저장하지 못했습니다. 예약 변경 여부를 확인해 주세요.", "error");
       return false;
     }
     return true;
   }
 
   async function handleSave() {
+    if (slot?.is_booked && !studentId.trim() && !studentName.trim()) {
+      await handleCancelReservation();
+      return;
+    }
     const ok = await saveSlot(studentId, studentName);
     if (!ok) return;
     showToast("슬롯 정보가 수정되었습니다.", "success");
@@ -80,17 +102,16 @@ export function EditSlotModal({
 
   async function handleCancelReservation() {
     const ok = await confirm({
-      message: "이 슬롯의 예약을 취소하시겠습니까?",
+      message: "예약을 취소하면 상담 결과는 사라지고 메모는 취소된 예약으로 분리됩니다. 취소할까요?",
       confirmLabel: "예약 취소",
       danger: true,
     });
     if (!ok) return;
-    setStudentId("");
-    setStudentName("");
     const saved = await saveSlot("", "");
     if (!saved) return;
     showToast("예약이 취소되었습니다.", "success");
     onSaved();
+    onClose();
   }
 
   return (
@@ -180,7 +201,24 @@ export function EditSlotModal({
       </div>
 
       <div className="border-t border-slate-100 pt-3">
-        <label className="block text-xs font-bold text-slate-700 mb-1">메모</label>
+        {studentId.trim() && (
+          <div className="mb-4">
+            <label className="block text-xs font-bold mb-2">상담 결과</label>
+            <div className="flex gap-2">
+              {([null, "completed", "absent"] as const).map((value, i) => (
+                <button key={i} aria-pressed={outcome === value} onClick={() => setOutcome(value)}
+                  className={outcome === value ? "rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white" : "rounded-lg border border-slate-200 px-3 py-2 text-xs"}>
+                  {["예약·미입력", "완료", "미참석"][i]}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {prior.length > 0 && <details className="mb-3 text-xs text-slate-600">
+          <summary className="cursor-pointer font-bold">이전 상담 메모 {prior.length}건</summary>
+          {prior.map(s => <p key={s.id} className="mt-2 whitespace-pre-wrap"><strong>{s.date}</strong> {s.memo}</p>)}
+        </details>}
+        <label className="block text-xs font-bold text-slate-700 mb-1">교사 메모</label>
         <textarea
           value={memo}
           onChange={(e) => setMemo(e.target.value)}

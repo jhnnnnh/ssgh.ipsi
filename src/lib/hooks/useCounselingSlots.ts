@@ -1,75 +1,85 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { batchRefresh } from "../batch-refresh";
 import { createClient } from "@/lib/supabase/client";
-import type { CounselingSlot } from "@/lib/database.types";
+import type { CounselingSlot, StudentCounselingSlot } from "@/lib/database.types";
 
-/**
- * 상담 슬롯 목록을 구독한다.
- * `classFilter`를 생략하면(학생 쪽 호출) 필터 없이 전체를 조회하되, RLS가
- * 학생 본인 반 슬롯만 돌려주므로 결과적으로 자기 반만 보인다.
- * 교사 화면(특히 전체관리자)은 한 번에 여러 반을 볼 수 있어 명시적으로
- * `{grade, classNo}`를 넘겨 지금 보고 있는 반으로 좁혀야 한다. `null`을 넘기면
- * (아직 반이 정해지지 않은 상태) 조회하지 않고 빈 목록을 유지한다.
- */
-export function useCounselingSlots(
-  classFilter?: { grade: number; classNo: number } | null,
-) {
+type Client = ReturnType<typeof createClient>;
+
+export function useStudentCounselingSlots() {
+  const read = useCallback(async (client: Client) => {
+    const { data, error } = await client.rpc("student_counseling_slots");
+    if (error) throw error;
+    return data ?? [];
+  }, []);
+  return useSlotList<StudentCounselingSlot>(read);
+}
+
+export function useCounselingSlots(classFilter: { grade: number; classNo: number } | null) {
+  const grade = classFilter?.grade;
+  const classNo = classFilter?.classNo;
+  const read = useCallback(async (client: Client) => {
+    if (grade == null || classNo == null) return [];
+    const { data, error } = await client
+      .from("counseling_slots")
+      .select("*")
+      .eq("grade", grade)
+      .eq("class_no", classNo)
+      .order("date")
+      .order("start_time");
+    if (error) throw error;
+    return data ?? [];
+  }, [grade, classNo]);
+  return useSlotList<CounselingSlot>(read);
+}
+
+// 변경 알림으로는 예약 정보를 받지 않는다. 연결이 복구되면 현재 권한으로 다시 조회한다.
+function useSlotList<T>(read: (client: Client) => Promise<T[]>) {
   const supabase = useMemo(() => createClient(), []);
-  const [slots, setSlots] = useState<CounselingSlot[]>([]);
+  const instanceId = useId();
+  const requestId = useRef(0);
+  const [slots, setSlots] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const filterPending = classFilter === null;
-  const filterGrade = classFilter?.grade;
-  const filterClassNo = classFilter?.classNo;
-
   const reload = useCallback(async () => {
-    if (filterPending) {
-      setSlots([]);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    let query = supabase
-      .from("counseling_slots")
-      .select("*")
-      .order("date", { ascending: true })
-      .order("start_time", { ascending: true });
-    if (filterGrade != null && filterClassNo != null) {
-      query = query.eq("grade", filterGrade).eq("class_no", filterClassNo);
-    }
+    const request = ++requestId.current;
     try {
-      const { data, error: queryError } = await query;
-      if (queryError) throw queryError;
-      setSlots(data ?? []);
+      const data = await read(supabase);
+      if (request !== requestId.current) return;
+      setSlots(data);
+      setError(null);
     } catch {
+      if (request !== requestId.current) return;
       setSlots([]);
       setError("상담 슬롯을 불러오지 못했습니다. 다시 시도해 주세요.");
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
-  }, [filterClassNo, filterGrade, filterPending, supabase]);
+  }, [read, supabase]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void reload();
-
-    const channel = supabase
-      .channel("counseling_slots_changes")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "counseling_slots" },
-        () => void reload(),
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
+    let active = true;
+    const refresh = () => {
+      if (active) void reload();
     };
-  }, [reload, supabase]);
+    refresh();
+    const batch = batchRefresh(refresh);
+    const channel = supabase
+      .channel(`counseling_changes:${instanceId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "counseling_changes" }, batch.schedule)
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") refresh();
+      });
+    window.addEventListener("focus", refresh);
+    return () => {
+      batch.dispose();
+      active = false;
+      window.removeEventListener("focus", refresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [instanceId, reload, supabase]);
 
   return { slots, loading, error, reload };
 }

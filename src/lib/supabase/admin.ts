@@ -20,6 +20,12 @@ export function createAdminClient() {
   );
 }
 
+/** Auth 관리 API는 학생과 교사를 구분하지 않으므로 대상 계정의 유형을 먼저 확인한다. */
+export async function isTeacherAccount(client: ReturnType<typeof createAdminClient>, id: string) {
+  const { data, error } = await client.from("profiles").select("id").eq("id", id).eq("role", "teacher").maybeSingle();
+  return !error && data !== null;
+}
+
 export function studentEmail(studentId: string) {
   return `${studentId.trim()}@stu.internal`;
 }

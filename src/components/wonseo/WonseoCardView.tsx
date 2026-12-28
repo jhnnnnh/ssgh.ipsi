@@ -3,7 +3,6 @@
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { CalendarPicker } from "@/components/ui/DatePicker";
-import { createClient } from "@/lib/supabase/client";
 import { WonseoAttachmentPreview } from "@/components/wonseo/WonseoAttachmentPreview";
 import { WonseoImageLightbox } from "@/components/wonseo/WonseoImageLightbox";
 import { RecentResultsSection } from "@/components/wonseo/RecentResultsSection";
@@ -135,7 +134,7 @@ export function InlineEditableDate({
 export const WonseoCardView = forwardRef<
   HTMLDivElement,
   {
-    card: WonseoCard;
+    card: WonseoCard & { wonseo_images?: WonseoImage[] };
     /** 목록 상단의 전체 on/off 버튼으로 제어되는, 최근 입결 표시 여부. "submitted" 모드에서는 안 쓴다. */
     showRecentResults: boolean;
     onEdit: () => void;
@@ -185,19 +184,10 @@ export const WonseoCardView = forwardRef<
   },
   ref,
 ) {
-  const [images, setImages] = useState<WonseoImage[]>([]);
+  const images = card.wonseo_images ?? [];
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [applicationNumber, setApplicationNumber] = useState(card.application_number ?? "");
   const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>(card.schedule_events ?? []);
-
-  useEffect(() => {
-    const supabase = createClient();
-    supabase
-      .from("wonseo_images")
-      .select("*")
-      .eq("card_id", card.id)
-      .then(({ data }) => setImages(data ?? []));
-  }, [card.id]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -231,16 +221,10 @@ export const WonseoCardView = forwardRef<
     setScheduleEvents(next);
     commitSubmittedFields({ scheduleEvents: next });
   }
-  /** 값을 바꾸는 즉시(=편집칸에서 blur될 때) 저장까지 한 번에 한다. setScheduleEvents의
-   * 함수형 업데이트 콜백 안에서 커밋해야, 같은 렌더에서 아직 안 반영된 이전 state를
-   * 실수로 저장하는 걸 피할 수 있다. id로 항목을 찾으므로, 다른 항목을 지우거나 순서를
-   * 바꿔도 엉뚱한 항목이 수정되지 않는다. */
   function commitScheduleField(id: string, key: keyof Omit<ScheduleEvent, "id">, value: string) {
-    setScheduleEvents((prev) => {
-      const next = prev.map((s) => (s.id === id ? { ...s, [key]: value } : s));
-      commitSubmittedFields({ scheduleEvents: next });
-      return next;
-    });
+    const next = scheduleEvents.map((s) => (s.id === id ? { ...s, [key]: value } : s));
+    setScheduleEvents(next);
+    commitSubmittedFields({ scheduleEvents: next });
   }
 
   return (
@@ -329,7 +313,7 @@ export const WonseoCardView = forwardRef<
             )}
           </div>
         </div>
-        {bodyMode === "full" && <WonseoAttachmentPreview images={images} onClick={() => setLightboxOpen(true)} />}
+        {bodyMode === "full" && <WonseoAttachmentPreview key={images[0]?.storage_path} images={images} onClick={() => setLightboxOpen(true)} />}
       </div>
 
       {bodyMode === "submitted" ? (

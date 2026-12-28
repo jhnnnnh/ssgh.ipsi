@@ -8,6 +8,7 @@ import { findRiskyStudents, groupByProgram, summarizePastResults, type StudentCa
 import { fetchAllRows } from "@/lib/school-results-excel";
 import { mockGradesFromRow, type MockGrades } from "@/lib/suneung-minimum";
 import { MinimumCheckPanel } from "@/components/teacher/MinimumCheckPanel";
+import { ResultAnalysis } from "./ResultAnalysis";
 import { SeniorResultsPanel } from "@/components/teacher/SeniorResultsPanel";
 
 type PastRow = Pick<
@@ -19,10 +20,12 @@ const VIEWS = [
   { key: "overview", label: "지원 현황" },
   { key: "minimum", label: "수능최저 판정" },
   { key: "seniors", label: "선배 합격 지도" },
+  { key: "results", label: "입시 결과 분석" },
+  { key: "forecast", label: "예측 검증" },
 ] as const;
 
 /** 관리자 모드 전용(테스트): 학년 전체 원서 지원 현황·교내 겹침·원서 조합 위험 학생, 수능최저 판정, 선배 합격 지도. */
-export function GradeOverviewTab() {
+export function GradeOverviewTab({ mode }: { mode: "수시" | "정시" }) {
   const [rows, setRows] = useState<AdminWonseoOverviewRow[] | null>(null);
   const [past, setPast] = useState<PastRow[]>([]);
   const [mockGrades, setMockGrades] = useState<Map<string, MockGrades>>(new Map());
@@ -76,8 +79,7 @@ export function GradeOverviewTab() {
     [past, pastYear],
   );
 
-  if (error) return <p className="text-sm text-red-500">{error}</p>;
-  if (rows == null) return <p className="text-sm text-slate-400">불러오는 중...</p>;
+  const analysis = view === "results" || view === "forecast";
 
   const studentsWithCards = new Set(cards.map((c) => c.student_id)).size;
   const studentCount = new Set(gradeRows.map((r) => r.student_id)).size;
@@ -87,7 +89,7 @@ export function GradeOverviewTab() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+      {!analysis && <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
         {grades.length > 1 && (
           <select
             value={activeGrade ?? ""}
@@ -106,11 +108,10 @@ export function GradeOverviewTab() {
           원서 카드를 만든 학생 <b className="text-slate-800">{studentsWithCards}</b> / {studentCount}명 · 카드{" "}
           <b className="text-slate-800">{cards.length}</b>장
         </span>
-        <span className="rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 font-bold">관리자 테스트 기능</span>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="학년 현황 보기">
-        {VIEWS.map((v) => (
+        {VIEWS.filter(v => mode === "수시" || (v.key !== "results" && v.key !== "forecast")).map((v) => (
           <button
             key={v.key}
             type="button"
@@ -128,7 +129,10 @@ export function GradeOverviewTab() {
         ))}
       </div>
 
-      {view === "minimum" && (
+      {analysis && <ResultAnalysis key={view} verification={view === "forecast"} />}
+      {!analysis && error && <p className="text-red-600">{error}</p>}
+      {!analysis && !error && !rows && <p>불러오는 중…</p>}
+      {rows && view === "minimum" && (
         <MinimumCheckPanel
           rows={gradeRows}
           savedGrades={mockGrades}
@@ -137,7 +141,7 @@ export function GradeOverviewTab() {
       )}
       {view === "seniors" && <SeniorResultsPanel results={past} />}
 
-      {view === "overview" && (
+      {rows && view === "overview" && (
         <>
           <section className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
             <div className="flex items-start gap-3">

@@ -1,7 +1,9 @@
 "use client";
 
+import { Archive } from "@/components/ui/Archive";
+
 import { useState } from "react";
-import { AlertCircle, KeyRound, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
+import { AlertCircle, KeyRound, RefreshCw, ArchiveIcon, UserPlus, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useConfirm } from "@/components/providers/ConfirmProvider";
@@ -14,8 +16,8 @@ import { parseStudentId, parseRosterLine, formatClassLabel } from "@/lib/student
 export function RosterTab() {
   const showToast = useToast();
   const confirm = useConfirm();
-  const { roster, passwordSetIds, loading, error, reload } = useRoster();
-  const { grade, classNo, isAdmin } = useActiveClass();
+  const { roster, passwordSetIds, loading, error, reload } = useRoster(true);
+  const { grade, classNo, canSwitchClass } = useActiveClass();
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -46,7 +48,7 @@ export function RosterTab() {
       return false;
     }
 
-    if (!isAdmin) {
+    if (!canSwitchClass) {
       if (grade == null || classNo == null) {
         showToast("담당 반 정보를 확인할 수 없습니다.", "error");
         return false;
@@ -69,7 +71,7 @@ export function RosterTab() {
     const supabase = createClient();
     const { error } = await supabase.from("roster").insert(rows);
     if (error) {
-      const message = error.code === "23505" ? "이미 등록된 학번이 포함되어 있습니다." : "명단 등록에 실패했습니다.";
+      const message = error.code === "23505" ? "이미 등록된 학번입니다. 학생 보관함도 확인해 주세요." : "명단 등록에 실패했습니다.";
       showToast(message, "error");
       return false;
     }
@@ -102,23 +104,21 @@ export function RosterTab() {
 
   async function handleRemoveStudent(studentId: string) {
     const ok = await confirm({
-      message: `${studentId} 학생을 명단에서 삭제하시겠습니까? 계정과 데이터 접근 권한이 함께 제거됩니다.`,
-      confirmLabel: "삭제",
+      message: `${studentId} 학생을 보관함으로 옮길까요? 보관 중에는 로그인할 수 없으며 보관함에서 복원할 수 있습니다.`,
+      confirmLabel: "보관",
       danger: true,
     });
     if (!ok) return;
     setBusyId(studentId);
-    const res = await fetch("/api/teacher/remove-student", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ studentId }),
+    const { error } = await createClient().rpc("archive_change", {
+      sid: studentId, cid: null, operation: "archive", expected: null,
     });
     setBusyId(null);
-    if (!res.ok) {
-      showToast("삭제에 실패했습니다.", "error");
+    if (error) {
+      showToast("보관에 실패했습니다.", "error");
       return;
     }
-    showToast("명단에서 삭제되었습니다.", "success");
+    showToast("보관함으로 옮겼습니다.", "success");
     reload();
   }
 
@@ -147,30 +147,28 @@ export function RosterTab() {
 
   async function handleBulkRemove() {
     if (selectedIds.size === 0) {
-      showToast("삭제할 학생을 선택해 주세요.", "error");
+      showToast("보관할 학생을 선택해 주세요.", "error");
       return;
     }
     const ok = await confirm({
-      message: `선택한 ${selectedIds.size}명을 명단에서 삭제하시겠습니까? 계정과 데이터 접근 권한이 함께 제거됩니다.`,
-      confirmLabel: "삭제",
+      message: `선택한 ${selectedIds.size}명을 보관함으로 옮길까요? 보관 중에는 로그인할 수 없으며 보관함에서 복원할 수 있습니다.`,
+      confirmLabel: "보관",
       danger: true,
     });
     if (!ok) return;
     setBulkBusy(true);
     const results = await Promise.all(
       [...selectedIds].map((studentId) =>
-        fetch("/api/teacher/remove-student", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ studentId }),
+        createClient().rpc("archive_change", {
+          sid: studentId, cid: null, operation: "archive", expected: null,
         }),
       ),
     );
     setBulkBusy(false);
-    if (results.some((r) => !r.ok)) {
-      showToast("일부 학생 삭제에 실패했습니다.", "error");
+    if (results.some((r) => r.error)) {
+      showToast("일부 학생 보관에 실패했습니다.", "error");
     } else {
-      showToast(`${selectedIds.size}명이 삭제되었습니다.`, "success");
+      showToast(`${selectedIds.size}명이 보관되었습니다.`, "success");
     }
     setSelectMode(false);
     setSelectedIds(new Set());
@@ -212,6 +210,7 @@ export function RosterTab() {
             총 {roster.length}명 등록됨
           </span>
           <div className="flex items-center gap-2">
+            {grade != null && classNo != null && <Archive key={grade + "-" + classNo} grade={grade} classNo={classNo} reload={reload} />}
             {selectMode ? (
               <>
                 <button
@@ -225,8 +224,8 @@ export function RosterTab() {
                   disabled={bulkBusy}
                   className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-sm font-bold transition flex items-center gap-1.5 disabled:opacity-60"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>선택 삭제 ({selectedIds.size})</span>
+                  <ArchiveIcon className="w-3.5 h-3.5" />
+                  <span>선택 보관 ({selectedIds.size})</span>
                 </button>
                 <button
                   onClick={toggleSelectMode}
@@ -249,8 +248,8 @@ export function RosterTab() {
                   onClick={toggleSelectMode}
                   className="px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 rounded-xl text-sm font-bold transition flex items-center gap-1.5"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>명단 삭제</span>
+                  <ArchiveIcon className="w-3.5 h-3.5" />
+                  <span>명단 보관</span>
                 </button>
               </>
             )}
@@ -306,9 +305,9 @@ export function RosterTab() {
                         onClick={() => handleRemoveStudent(r.student_id)}
                         disabled={busyId === r.student_id}
                         className="text-slate-400 hover:text-rose-500 disabled:opacity-40"
-                        title="명단에서 삭제"
+                        title="명단에서 보관"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <ArchiveIcon className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </td>

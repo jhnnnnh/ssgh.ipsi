@@ -52,16 +52,18 @@ export function CalendarGrid({
 
   const cells = useMemo(() => getMonthGridCells(viewYear, viewMonth), [viewYear, viewMonth]);
 
+  const [filter, setFilter] = useState("");
+  const changes = events.filter(e => e.changed).length;
   const eventsByDate = useMemo(() => {
     const map = new Map<string, ResolvedCalendarEvent[]>();
     for (const ev of events) {
-      if (!ev.resolvedDate) continue;
+      if (!ev.resolvedDate || (filter && ev.type !== filter)) continue;
       const list = map.get(ev.resolvedDate) ?? [];
       list.push(ev);
       map.set(ev.resolvedDate, list);
     }
     return map;
-  }, [events]);
+  }, [events, filter]);
 
   function goPrevMonth() {
     if (viewMonth === 1) {
@@ -82,6 +84,10 @@ export function CalendarGrid({
 
   const selectedEvents = eventsByDate.get(selectedDate) ?? [];
   const todayStr = toDateString(today);
+  const upcoming = [...eventsByDate.keys()].filter(date => date >= todayStr).sort()
+    .flatMap(date => (eventsByDate.get(date) ?? []).map(event => ({
+      date, event, days: (Date.parse(date) - Date.parse(todayStr)) / 86400000,
+    })));
 
   function displayTitle(ev: ResolvedCalendarEvent) {
     return showStudentName && ev.studentName ? `${ev.studentName} ${ev.resolvedTitle}` : ev.resolvedTitle;
@@ -141,6 +147,7 @@ export function CalendarGrid({
           >
             <Download className="w-3.5 h-3.5" />
             <span>내 원서 일정</span>
+            {changes > 0 && <span className="text-indigo-700 font-bold">변경 {changes}건</span>}
           </button>
           <button
             onClick={() => onAddEvent(selectedDate)}
@@ -255,9 +262,16 @@ export function CalendarGrid({
         </div>
         <div className="xl:border-l xl:border-slate-200 xl:pl-5">
           <div className="border-t border-slate-100 pt-4 xl:border-t-0 xl:pt-0">
+            <label className="flex items-center justify-between gap-2 text-xs font-bold text-slate-600 mb-4">
+              일정 종류
+              <select value={filter} onChange={e => setFilter(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 bg-white">
+                <option value="">전체</option>
+                {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
             <h4 className="text-xs font-bold text-slate-700 mb-2">{selectedDate} 일정</h4>
             {selectedEvents.length === 0 ? (
-              <p className="text-xs text-slate-400">등록된 일정이 없습니다.</p>
+              <p className="text-xs text-slate-400">표시할 일정이 없습니다.</p>
             ) : (
               <div className="space-y-1.5">
                 {selectedEvents.map((ev) => (
@@ -295,6 +309,23 @@ export function CalendarGrid({
                 ))}
               </div>
             )}
+          </div>
+          <div className="mt-5 pt-4 border-t border-slate-200">
+            <h4 className="text-xs font-bold text-slate-700 mb-2">다가오는 일정</h4>
+            {!upcoming.length && <p className="text-xs text-slate-500">예정된 일정이 없습니다.</p>}
+            <div className="max-h-64 overflow-y-auto">
+              {upcoming.map(({ event, date, days }) => (
+                <button type="button" key={event.id} onClick={() => {
+                  setSelectedDate(date);
+                  setViewYear(Number(date.slice(0, 4)));
+                  setViewMonth(Number(date.slice(5, 7)));
+                }} className="flex items-center gap-2 w-full py-2 text-xs text-left hover:bg-slate-50">
+                  <strong className="w-14 shrink-0 text-indigo-700">{days ? "D-" + days : "오늘"}</strong>
+                  <span className="text-slate-500 shrink-0">{date}</span>
+                  <span className="text-slate-800 break-words">{displayTitle(event)}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -73,7 +73,7 @@ export function TeacherCalendarTab() {
   return (
     <div className="space-y-6">
       <CalendarGrid
-        events={events}
+        events={events.map(e => e.changed && (e.grade !== grade || e.class_no !== classNo) ? { ...e, changed: false } : e)}
         onOpenSchedule={() => setScheduleModalOpen(true)}
         onAddEvent={handleAdd}
         onEditEvent={handleEdit}
@@ -95,7 +95,7 @@ export function TeacherCalendarTab() {
         createdBy={profile.id}
         onSaved={reload}
       />
-      <WonseoScheduleModal
+      <WonseoScheduleModal key={[grade, classNo].join("-")}
         open={scheduleModalOpen}
         onClose={() => setScheduleModalOpen(false)}
         scope={{ classScope: { grade, classNo } }}

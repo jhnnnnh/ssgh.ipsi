@@ -1,18 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CalendarX, CircleCheck, Clock, History, RefreshCw, X } from "lucide-react";
-import { useCounselingSlots } from "@/lib/hooks/useCounselingSlots";
+import { useStudentCounselingSlots } from "@/lib/hooks/useCounselingSlots";
 import { createClient } from "@/lib/supabase/client";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useConfirm } from "@/components/providers/ConfirmProvider";
 import { DateTabs } from "@/components/ui/DateTabs";
-import { compareSlotsForDisplay, formatDateFull, formatSlotDisplay, todayDateString } from "@/lib/time";
+import { compareSlotsForDisplay, formatDateFull, formatSlotDisplay } from "@/lib/time";
 import { cn } from "@/lib/cn";
 import { Card } from "@/components/ui/Card";
 
-export function SlotBookingTab({ studentId }: { studentId: string }) {
-  const { slots, loading, error, reload } = useCounselingSlots();
+export function SlotBookingTab() {
+  const { slots, loading, error, reload } = useStudentCounselingSlots();
   const showToast = useToast();
   const confirm = useConfirm();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -22,14 +22,34 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
     () => Array.from(new Set(slots.map((s) => s.date))).sort(),
     [slots],
   );
-  const today = todayDateString();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    // 상담은 분 단위이므로 분이 바뀔 때만 화면을 갱신한다.
+    let timer: number;
+    function tick() {
+      refresh();
+      timer = window.setTimeout(tick, 60000 - Date.now() % 60000);
+    }
+    timer = window.setTimeout(tick, 60000 - Date.now() % 60000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+  function closed(slot: (typeof slots)[number]) {
+    return slot.start_time
+      ? Date.parse(slot.date + "T" + slot.start_time + "+09:00") <= now
+      : slot.date < today;
+  }
   const visibleDates = useMemo(
     () => (showPastDates ? dates : dates.filter((d) => d >= today)),
     [dates, showPastDates, today],
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const activeDate = selectedDate ?? visibleDates[0] ?? null;
-  const isPastDate = activeDate != null && activeDate < today;
+  const activeDate = selectedDate && visibleDates.includes(selectedDate) ? selectedDate : visibleDates[0] ?? null;
 
   const daySlots = useMemo(
     () => slots.filter((s) => s.date === activeDate).sort(compareSlotsForDisplay),
@@ -39,10 +59,13 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
   const myReservations = useMemo(
     () =>
       slots
-        .filter((s) => s.is_booked && s.student_id === studentId)
+        .filter((s) => s.is_mine)
         .sort((a, b) => (a.date === b.date ? compareSlotsForDisplay(a, b) : a.date.localeCompare(b.date))),
-    [slots, studentId],
+    [slots],
   );
+
+  const upcoming = myReservations.filter(s => !closed(s));
+  const previous = myReservations.filter(closed).reverse();
 
   async function handleBook(slotId: string) {
     setBusyId(slotId);
@@ -51,9 +74,11 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
     setBusyId(null);
     if (error) {
       showToast(error.message, "error");
+      await reload();
       return;
     }
     showToast("상담이 신청되었습니다.", "success");
+    await reload();
   }
 
   async function handleCancel(slotId: string) {
@@ -69,9 +94,11 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
     setBusyId(null);
     if (error) {
       showToast(error.message, "error");
+      await reload();
       return;
     }
     showToast("상담 신청이 취소되었습니다.", "success");
+    await reload();
   }
 
   if (loading) {
@@ -101,19 +128,20 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
 
   return (
     <div className="space-y-6">
-      {myReservations.length > 0 && (
+      {upcoming.length > 0 && (
         <div className="bg-white border border-indigo-200 rounded-3xl p-4 sm:p-5">
           <h3 className="text-lg font-bold text-indigo-900 mb-3 flex items-center gap-2">
             <CircleCheck className="w-4 h-4 text-indigo-600" />
-            <span>내가 신청한 상담 내역</span>
+            <span>예정된 상담</span>
           </h3>
           <div className="space-y-2.5">
-            {myReservations.map((r) => (
+            {upcoming.map((r, index) => (
               <div
                 key={r.id}
                 className="flex items-center justify-between bg-indigo-50/60 border border-indigo-100 rounded-2xl px-4 py-3"
               >
                 <div className="text-xs font-bold text-indigo-900">
+                  {index === 0 && <span className="mr-2 text-indigo-600">다음 상담</span>}
                   {formatDateFull(r.date)} · {formatSlotDisplay(r)}
                 </div>
                 <button
@@ -128,6 +156,17 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
             ))}
           </div>
         </div>
+      )}
+
+      {previous.length > 0 && (
+        <details className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+          <summary className="cursor-pointer font-bold text-slate-700">지난 상담 신청 내역 · {previous.length}건</summary>
+          {previous.map(r => (
+            <div className="mt-3 border-t border-slate-100 pt-3 text-slate-600" key={r.id}>
+              {formatDateFull(r.date)} · {formatSlotDisplay(r)}
+            </div>
+          ))}
+        </details>
       )}
 
       <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 space-y-4">
@@ -162,7 +201,7 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
         {daySlots.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5 pt-2">
             {daySlots.map((slot) => {
-              const isMine = slot.is_booked && slot.student_id === studentId;
+              const isMine = slot.is_mine;
               const isTaken = slot.is_booked && !isMine;
               return (
                 <div
@@ -184,7 +223,7 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
                   </div>
 
                   {isMine &&
-                    (isPastDate ? (
+                    (closed(slot) ? (
                       <span className="shrink-0 w-24 h-9 sm:w-full flex items-center justify-center bg-indigo-100 text-indigo-500 rounded-xl text-sm font-bold text-center">
                         신청 완료
                       </span>
@@ -203,7 +242,7 @@ export function SlotBookingTab({ studentId }: { studentId: string }) {
                     </span>
                   )}
                   {!slot.is_booked &&
-                    (isPastDate ? (
+                    (closed(slot) ? (
                       <span className="shrink-0 w-24 h-9 sm:w-full flex items-center justify-center bg-slate-100 text-slate-400 rounded-xl text-sm font-bold text-center">
                         지난 일정
                       </span>

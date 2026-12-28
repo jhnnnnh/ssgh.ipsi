@@ -1,5 +1,6 @@
 "use client";
 
+import { useActiveClass } from "@/components/providers/ActiveClassProvider";
 import { useState } from "react";
 import { DataImportCard } from "@/components/teacher/DataImportCard";
 import { downloadCutoffTemplate, parseAdmissionCutoffExcel } from "@/lib/admission-cutoff-excel";
@@ -11,7 +12,9 @@ const join = (...parts: (string | number | false | null | undefined)[]) => parts
 
 /** 전체관리자 "데이터 관리" 탭. */
 export function DataManageTab() {
-  const [resultYear, setResultYear] = useState(String(new Date().getFullYear() - 1));
+  const { canSwitchClass } = useActiveClass();
+  const [year, setYear] = useState(2027);
+  const [confirmed, setConfirmed] = useState(false);
   return (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
       <DataImportCard
@@ -31,27 +34,23 @@ export function DataManageTab() {
         describeRow={(row) => join(row.university, row.department, row.admission_type, row.recruitment_group, row.selection_model,
           row.enrollment != null && `${row.enrollment}명`, row.final_enrollment != null && `최종 ${row.final_enrollment}명`)}
       />
-      <DataImportCard
+      {canSwitchClass && <DataImportCard
+        key={year + String(confirmed)}
         dataset="schoolResults"
-        name="우리 학교 합불"
+        name="우리 학교 합불 · 대교협 수시"
         controls={
-          <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700">
-            지원 연도
-            <input
-              type="number"
-              inputMode="numeric"
-              value={resultYear}
-              onChange={(event) => setResultYear(event.target.value)}
-              className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-sm font-normal"
-            />
-            <span className="font-normal text-slate-500">원서를 접수한 해 (예: 2025년 3학년 결과 → 2025)</span>
-          </label>
+          <div className="flex gap-3 items-center flex-wrap text-sm">
+            <select className="border rounded-lg p-2" aria-label="대입 학년도" value={year} onChange={e => { setYear(Number(e.target.value)); setConfirmed(false); }}>
+              {[2027, 2026, 2025, 2024, 2023].map(y => <option key={y} value={y}>{y}학년도 ({y - 1}년 지원)</option>)}
+            </select>
+            <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> 충원 발표까지 끝난 확정본</label>
+          </div>
         }
-        scopeLabel={(year) => `${year}년 지원`}
+        scopeLabel={y => (y + 1) + "학년도 수시"}
         downloadTemplate={downloadSchoolResultTemplate}
-        parse={(file) => parseSchoolResultsExcel(file, Number(resultYear))}
+        parse={(file) => parseSchoolResultsExcel(file, year - 1, confirmed)}
         describeRow={(row) => join(row.university, row.department, row.admission_type, row.final_stage)}
-      />
+      />}
     </div>
   );
 }
