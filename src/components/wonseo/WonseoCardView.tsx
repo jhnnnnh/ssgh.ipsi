@@ -376,7 +376,6 @@ export const WonseoCardView = forwardRef<
         </div>
         <div className="mt-auto flex items-center gap-2 border-t border-slate-100 pt-3 text-[13px] min-w-0">
           <WonseoResultBadge card={card} onChange={onResultChange} />
-          {card.enrolled && <span className="shrink-0 rounded-[8px] bg-indigo-600 px-2 py-1 text-xs font-bold text-white">등록</span>}
           {trail && <span className="text-xs font-semibold text-slate-500 truncate">{trail}</span>}
           {card.min_standard_failed && <span className="text-xs font-semibold text-slate-500">최저 미충족</span>}
         </div>

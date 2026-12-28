@@ -28,6 +28,10 @@ export const RESULT_TONE_STYLE: Record<ResultTone, string> = {
   fail: "bg-rose-600 text-white border-rose-600",
 };
 const CHIP = "text-xs font-bold px-2 py-1 rounded-[8px] border";
+/** 결과 칩 옆의 등록 표시. 카드와 교사 표가 같은 배지를 쓰므로 여기서 그린다. */
+const EnrolledTag = () => (
+  <span className="ml-1.5 inline-block align-middle whitespace-nowrap text-xs font-bold text-indigo-700">등록</span>
+);
 const isSolid = (tone: ResultTone) => tone === "pass" || tone === "fail";
 
 const BUTTON = "px-2.5 py-1 rounded-lg border text-xs font-bold transition";
@@ -92,8 +96,9 @@ export function WonseoResultBadge({
 
   if (!onChange) {
     return (
-      <span className={cn(CHIP, RESULT_TONE_STYLE[badge.tone])}>
-        {badge.label}
+      <span className="whitespace-nowrap">
+        <span className={cn(CHIP, RESULT_TONE_STYLE[badge.tone])}>{badge.label}</span>
+        {card.enrolled && <EnrolledTag />}
       </span>
     );
   }
@@ -151,6 +156,7 @@ export function WonseoResultBadge({
         {badge.label}
         <ChevronDown className={cn("w-3 h-3", isSolid(badge.tone) ? "opacity-80" : "text-slate-400")} aria-hidden="true" />
       </button>
+      {card.enrolled && <EnrolledTag />}
       <div
         ref={popupRef}
         popover="auto"
