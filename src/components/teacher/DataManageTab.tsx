@@ -12,7 +12,7 @@ const join = (...parts: (string | number | false | null | undefined)[]) => parts
 
 /** 전체관리자 "데이터 관리" 탭. */
 export function DataManageTab() {
-  const { canSwitchClass } = useActiveClass();
+  const { isAdmin } = useActiveClass();
   const [year, setYear] = useState(2027);
   const [confirmed, setConfirmed] = useState(false);
   return (
@@ -34,7 +34,7 @@ export function DataManageTab() {
         describeRow={(row) => join(row.university, row.department, row.admission_type, row.recruitment_group, row.selection_model,
           row.enrollment != null && `${row.enrollment}명`, row.final_enrollment != null && `최종 ${row.final_enrollment}명`)}
       />
-      {canSwitchClass && <DataImportCard
+      {isAdmin && <DataImportCard
         key={year + String(confirmed)}
         dataset="schoolResults"
         name="우리 학교 합불 · 대교협 수시"

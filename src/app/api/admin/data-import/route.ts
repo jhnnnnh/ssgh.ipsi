@@ -1,4 +1,3 @@
-import { createClient as session } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/supabase/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildAdmissionCutModel, fetchAdmissionCutoffModelSource } from "@/lib/admission-cut-model";
@@ -14,11 +13,6 @@ function failure(error: string, status = 400) {
   return Response.json({ error }, { status });
 }
 
-async function isSchoolManager(id: string) {
-  const { data, error } = await (await session()).from("profiles").select("teacher_role").eq("id", id).single();
-  return !error && data?.teacher_role === "admin";
-}
-
 export async function GET(request: Request) {
   const admin = await requireAdmin();
   if (!admin) return failure("권한이 없습니다.", 403);
@@ -26,8 +20,6 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const dataset = params.get("dataset");
   if (!isImportDataset(dataset)) return failure("자료 종류를 확인해 주세요.");
-
-  if (dataset === "schoolResults" && !await isSchoolManager(admin.id)) return failure("전체관리자만 학교 결과 등록 이력을 조회할 수 있습니다.", 403);
 
   // revision을 먼저 읽는다. 뒤에 건수가 바뀌면 반영 때 revision이 달라 거절된다.
   const { data: state, error: stateError } = await db.from("data_import_state").select("revision").eq("dataset", dataset).single();
@@ -50,9 +42,6 @@ export async function POST(request: Request) {
   const dataset = body?.dataset;
   if (!isImportDataset(dataset) || typeof body.batch !== "string" || !uuid.test(body.batch)) {
     return failure("업로드 정보가 올바르지 않습니다.");
-  }
-  if (dataset === "schoolResults" && !await isSchoolManager(admin.id)) {
-    return failure("전체관리자만 학교 결과를 등록·복원할 수 있습니다.", 403);
   }
   const rules = importRules[dataset] as {
     clean: (input: unknown) => unknown; scope: (row: unknown) => ImportScope; key?: (row: unknown) => string;

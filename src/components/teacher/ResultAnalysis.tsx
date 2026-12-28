@@ -85,11 +85,12 @@ export function ResultAnalysis({ verification }: { verification: boolean }) {
   const final = !!rows?.length && rows.every(r => r.confirmed);
   return <section className="rounded-xl bg-white border border-slate-200 p-4 space-y-4">
     <div className="flex items-center gap-3 flex-wrap text-sm">
-      {verification ? <strong>2027학년도 수시 · 학생부교과</strong> :
+      {verification ? <strong>2027학년도 수시 · 전교 학생부교과</strong> :
         <select aria-label="대입 학년도" className="font-bold p-2 border rounded-lg" value={year}
           onChange={e => { setRows(undefined); setFailed(false); setYear(Number(e.target.value)); }}>
           {[2027,2026].map(y => <option value={y} key={y}>{y}학년도 수시</option>)}
         </select>}
+      {!verification && <strong>전교 입시 결과</strong>}
       {!!rows?.length && <span className="text-xs text-slate-600">{final ? "확정본" : "집계 중 · 잠정 결과"} · {rows.length}건</span>}
     </div>
     {failed ? <button onClick={() => {setFailed(false);setAttempt(n=>n+1);}}>자료 조회 실패 · 다시 불러오기</button>

@@ -288,7 +288,20 @@ do $$ begin
 end $$;
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000005';
 do $$ begin
- assert (select count(*) from public.analysis_results(2026))=1;
+ assert (select count(*) from public.analysis_results(2026))=2;
+ assert not exists(select from public.wonseo_cards where student_id='30201');
+end $$;
+insert into public.forecast_2027(source_id,student_id,university,department,admission_type,probability,inputs,model_date,grade_source,retrospective)
+select id,school_id,university,department,admission_type,70,'{"userScore":2.1}',now(),'대교협 환산',true from public.analysis_results(2026) where school_id='30201';
+do $$ begin
+ assert (select count(*) from public.forecast_2027)=1;
+end $$;
+reset role;
+update public.profiles set admin_mode_enabled=false where dual_admin;
+set local role authenticated;
+do $$ begin
+ assert not exists(select from public.analysis_results(2026));
+ assert not exists(select from public.forecast_2027);
 end $$;
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000006';
 do $$ begin
@@ -308,6 +321,7 @@ insert into public.forecast_links(source_id,result_id)
 select source_id,id from public.forecast_2027 join public.analysis_results(2026) on student_id=school_id;
 do $$ begin
  assert (select count(*) from public.forecast_links)=1;
+ assert (select count(*) from public.forecast_2027)=1;
 end $$;
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000002';
 do $$ begin

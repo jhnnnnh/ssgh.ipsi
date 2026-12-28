@@ -230,13 +230,13 @@ export function TeacherManageTab() {
                   <td className="px-5 py-3">
                     <span
                       className={cn(
-                        "text-xs font-bold px-2.5 py-1 rounded-full border",
-                        t.teacher_role === "admin"
+                        "whitespace-nowrap text-xs font-bold px-2.5 py-1 rounded-full border",
+                        t.teacher_role === "admin" || t.dual_admin
                           ? "bg-indigo-50 text-indigo-700 border-indigo-200"
                           : "bg-amber-50 text-amber-700 border-amber-200",
                       )}
                     >
-                      {t.teacher_role === "admin" ? "전체관리자" : "담임교사"}
+                      {t.teacher_role === "admin" ? "전체관리자" : t.dual_admin ? "담임교사 · 전체관리자" : "담임교사"}
                     </span>
                   </td>
                   <td className="px-5 py-3">
