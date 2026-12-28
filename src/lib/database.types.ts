@@ -472,6 +472,8 @@ export type Database = {
               | "font_size_level"
               | "font_weight_level"
               | "teacher_role"
+              | "dual_admin"
+              | "admin_mode_enabled"
               | "grade"
               | "class_no"
               | "created_at"

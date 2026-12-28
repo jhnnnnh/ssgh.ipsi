@@ -9,7 +9,8 @@ import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import { formatClassLabel } from "@/lib/student-id";
 import { useAuth } from "@/components/providers/AuthProvider";
-import type { Profile, TeacherRole } from "@/lib/database.types";
+import { teacherRoles } from "@/lib/teacher-roles";
+import type { Profile } from "@/lib/database.types";
 
 function useTeachers() {
   const [teachers, setTeachers] = useState<Profile[]>([]);
@@ -49,7 +50,8 @@ function useTeachers() {
 type TeacherFormState = {
   name: string;
   password: string;
-  teacherRole: TeacherRole;
+  homeroom: boolean;
+  administrator: boolean;
   grade: string;
   classNo: string;
 };
@@ -57,7 +59,8 @@ type TeacherFormState = {
 const EMPTY_FORM: TeacherFormState = {
   name: "",
   password: "",
-  teacherRole: "homeroom",
+  homeroom: true,
+  administrator: false,
   grade: "",
   classNo: "",
 };
@@ -65,7 +68,7 @@ const EMPTY_FORM: TeacherFormState = {
 export function TeacherManageTab() {
   const showToast = useToast();
   const confirm = useConfirm();
-  const { profile: myProfile } = useAuth();
+  const { profile: myProfile, refreshProfile } = useAuth();
   const { teachers, reload } = useTeachers();
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Profile | null>(null);
@@ -83,7 +86,7 @@ export function TeacherManageTab() {
     setForm({
       name: teacher.name ?? "",
       password: "",
-      teacherRole: teacher.teacher_role ?? "homeroom",
+      ...teacherRoles(teacher),
       grade: teacher.grade != null ? String(teacher.grade) : "",
       classNo: teacher.class_no != null ? String(teacher.class_no) : "",
     });
@@ -118,7 +121,11 @@ export function TeacherManageTab() {
   }
 
   async function handleSave() {
-    if (form.teacherRole === "homeroom" && (!form.grade || !form.classNo)) {
+    if (!form.homeroom && !form.administrator) {
+      showToast("역할을 하나 이상 선택해 주세요.", "error");
+      return;
+    }
+    if (form.homeroom && (!form.grade || !form.classNo)) {
       showToast("담당 반(학년/반)을 입력해 주세요.", "error");
       return;
     }
@@ -134,9 +141,10 @@ export function TeacherManageTab() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           teacherId: editing.id,
-          teacherRole: form.teacherRole,
-          grade: form.teacherRole === "homeroom" ? Number(form.grade) : null,
-          classNo: form.teacherRole === "homeroom" ? Number(form.classNo) : null,
+          homeroom: form.homeroom,
+          administrator: form.administrator,
+          grade: form.homeroom ? Number(form.grade) : null,
+          classNo: form.homeroom ? Number(form.classNo) : null,
         }),
       });
       const data = await res.json();
@@ -178,9 +186,10 @@ export function TeacherManageTab() {
         body: JSON.stringify({
           name: form.name.trim(),
           password: form.password,
-          teacherRole: form.teacherRole,
-          grade: form.teacherRole === "homeroom" ? Number(form.grade) : null,
-          classNo: form.teacherRole === "homeroom" ? Number(form.classNo) : null,
+          homeroom: form.homeroom,
+          administrator: form.administrator,
+          grade: form.homeroom ? Number(form.grade) : null,
+          classNo: form.homeroom ? Number(form.classNo) : null,
         }),
       });
       const data = await res.json();
@@ -193,6 +202,7 @@ export function TeacherManageTab() {
     }
 
     setModalOpen(false);
+    if (editing && editing.id === myProfile?.id) await refreshProfile();
     reload();
   }
 
@@ -292,7 +302,7 @@ export function TeacherManageTab() {
             </button>
             <button
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || (!form.homeroom && !form.administrator)}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-60"
             >
               {saving ? "저장 중..." : "저장하기"}
@@ -338,35 +348,29 @@ export function TeacherManageTab() {
           </div>
         )}
         <div>
-          <label className="block font-bold text-slate-700 mb-1">역할</label>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => set("teacherRole", "homeroom")}
-              className={cn(
-                "py-2 rounded-xl border font-bold transition",
-                form.teacherRole === "homeroom"
-                  ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50",
-              )}
-            >
-              담임교사
-            </button>
-            <button
-              type="button"
-              onClick={() => set("teacherRole", "admin")}
-              className={cn(
-                "py-2 rounded-xl border font-bold transition",
-                form.teacherRole === "admin"
-                  ? "bg-indigo-600 text-white border-indigo-600"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50",
-              )}
-            >
-              전체관리자
-            </button>
-          </div>
+          <fieldset>
+            <legend className="font-bold text-slate-700 mb-1">역할 (복수 선택 가능)</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {(["homeroom", "administrator"] as const).map(key => (
+                <label key={key} className={cn(
+                  "flex items-center justify-center gap-2 rounded-xl border py-2 font-bold cursor-pointer",
+                  form[key] ? "bg-indigo-50 border-indigo-500 text-indigo-700" : "bg-white border-slate-200 text-slate-600"
+                )}>
+                  <input type="checkbox" className="size-4 accent-indigo-600" checked={form[key]}
+                    disabled={saving || (key === "administrator" && !!editing && editing.id === myProfile?.id)}
+                    onChange={e => set(key, e.target.checked)} />
+                  {key === "homeroom" ? "담임교사" : "전체관리자"}
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-slate-500">
+              {editing && editing.id === myProfile?.id ? "본인의 전체관리자 권한은 직접 해제할 수 없습니다."
+                : form.homeroom && form.administrator ? "담당 반을 유지하고 관리자 모드를 켜서 전체관리자 기능을 이용합니다."
+                : !form.homeroom && !form.administrator ? "역할을 하나 이상 선택해 주세요." : null}
+            </p>
+          </fieldset>
         </div>
-        {form.teacherRole === "homeroom" && (
+        {form.homeroom && (
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">학년</label>

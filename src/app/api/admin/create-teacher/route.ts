@@ -1,3 +1,4 @@
+import { teacherRoleFields } from "@/lib/teacher-roles";
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/supabase/require-admin";
 import { createAdminClient, randomStaffEmail } from "@/lib/supabase/admin";
@@ -8,7 +9,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "권한이 없습니다." }, { status: 403 });
   }
 
-  const { name, password, teacherRole, grade, classNo } = await request.json();
+  const body = await request.json().catch(() => null);
+  const { name, password } = body ?? {};
 
   if (typeof name !== "string" || !name.trim()) {
     return NextResponse.json({ error: "이름을 입력해 주세요." }, { status: 400 });
@@ -16,12 +18,8 @@ export async function POST(request: Request) {
   if (typeof password !== "string" || password.length < 6) {
     return NextResponse.json({ error: "비밀번호는 6자 이상이어야 합니다." }, { status: 400 });
   }
-  if (teacherRole !== "homeroom" && teacherRole !== "admin") {
-    return NextResponse.json({ error: "역할을 선택해 주세요." }, { status: 400 });
-  }
-  if (teacherRole === "homeroom" && (typeof grade !== "number" || typeof classNo !== "number")) {
-    return NextResponse.json({ error: "담임교사는 담당 반을 지정해야 합니다." }, { status: 400 });
-  }
+  const { fields, error } = teacherRoleFields(body);
+  if (!fields) return NextResponse.json({ error }, { status: 400 });
 
   const trimmedName = name.trim();
   const adminClient = createAdminClient();
@@ -52,9 +50,7 @@ export async function POST(request: Request) {
     id: created.user.id,
     role: "teacher",
     name: trimmedName,
-    teacher_role: teacherRole,
-    grade: teacherRole === "homeroom" ? grade : null,
-    class_no: teacherRole === "homeroom" ? classNo : null,
+    ...fields,
   });
   if (profileError) {
     await adminClient.auth.admin.deleteUser(created.user.id);
