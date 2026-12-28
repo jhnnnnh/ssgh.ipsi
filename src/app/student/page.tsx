@@ -66,9 +66,7 @@ export default function StudentPage() {
         items={STUDENT_TABS.map((item) =>
           item.key === "wonseo"
             ? { ...item, label: `${mode}원서` }
-            : item.key === "probability" && mode === "정시"
-              ? { ...item, label: "환산점수" }
-              : item,
+            : item,
         )}
         active={tab}
         onChange={(key) => setTab(key as StudentTab)}

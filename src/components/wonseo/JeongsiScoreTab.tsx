@@ -1,9 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/providers/ToastProvider";
 import { CsatScoresButton } from "@/components/wonseo/CsatScoresButton";
+import { ForecastYears, JeongsiChanceTable } from "@/components/wonseo/JeongsiChanceTable";
+import {
+  buildJeongsiForecaster,
+  formatProbability,
+  probabilityColor,
+  type JeongsiForecaster,
+} from "@/lib/jeongsi-forecast";
+import { fetchJeongsiChanceData } from "@/lib/jeongsi-lookup";
 import { createClient } from "@/lib/supabase/client";
 import {
   JEONGSI_SCORE_YEAR,
@@ -24,7 +32,7 @@ const FIELD_CLASS =
 const BUTTON_CLASS =
   "shrink-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-600 transition hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-60";
 
-/** 정시 계산기: 수능 성적을 대학별 환산점수로 바꾸고 카드에 적힌 지난 컷과의 차이를 보여준다. */
+/** 정시 계산기: 수능 성적을 대학별 환산점수로 바꾸고 학과별 합격 가능성을 보여준다. */
 export function JeongsiScoreTab({
   studentId,
   roster,
@@ -34,50 +42,51 @@ export function JeongsiScoreTab({
 }) {
   const [pickedStudentId, setPickedStudentId] = useState("");
   const target = studentId ?? pickedStudentId;
-  return (
-    <div className="space-y-5">
-      <Card className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="mr-auto text-sm font-bold text-slate-800">{JEONGSI_SCORE_YEAR}학년도 정시 환산점수</h3>
-          {roster && (
-            <select
-              value={pickedStudentId}
-              onChange={(e) => setPickedStudentId(e.target.value)}
-              aria-label="학생 선택"
-              className={FIELD_CLASS}
-            >
-              <option value="">학생 선택</option>
-              {roster.map((r) => (
-                <option key={r.student_id} value={r.student_id}>
-                  {r.student_id} {r.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-        <p className="text-xs leading-relaxed text-slate-500">
-          수능 성적을 대학별 점수로 바꾸고 지난 합격선과의 차이를 보여줘요. 합격 확률은 아니에요. 지금은
-          부산·울산·경남 {SCORE_UNIVERSITIES.length}개 대학을 자동으로 계산해요.
-        </p>
-      </Card>
-      {target ? (
-        // 학생을 바꾸면 이전 학생의 성적과 카드가 남지 않게 통째로 새로 만든다.
-        <StudentScores key={target} studentId={target} />
-      ) : (
-        <Card>
-          <p className="py-6 text-center text-sm text-slate-500">학생을 선택하면 정시원서 카드별 점수를 보여줘요.</p>
-        </Card>
-      )}
-    </div>
+  const picker = roster && (
+    <select
+      value={pickedStudentId}
+      onChange={(e) => setPickedStudentId(e.target.value)}
+      aria-label="학생 선택"
+      className={FIELD_CLASS}
+    >
+      <option value="">학생 선택</option>
+      {roster.map((r) => (
+        <option key={r.student_id} value={r.student_id}>
+          {r.student_id} {r.name}
+        </option>
+      ))}
+    </select>
+  );
+  return target ? (
+    // 학생을 바꾸면 이전 학생의 성적과 카드가 남지 않게 통째로 새로 만든다.
+    <StudentScores key={target} studentId={target} picker={picker} />
+  ) : (
+    <Card>{picker}</Card>
   );
 }
 
-function StudentScores({ studentId }: { studentId: string }) {
+function StudentScores({ studentId, picker }: { studentId: string; picker?: React.ReactNode }) {
   const showToast = useToast();
   const [scores, setScores] = useState<StudentCsatScores | null>(null);
   const [cards, setCards] = useState<WonseoCard[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [data, setData] = useState<Awaited<ReturnType<typeof fetchJeongsiChanceData>> | null>(null);
+  const [dataFailed, setDataFailed] = useState(false);
+  const forecaster = useMemo(() => data && buildJeongsiForecaster(data.cuts), [data]);
   const receiveScores = useCallback((_: string, next: StudentCsatScores | null) => setScores(next), []);
+
+  useEffect(() => {
+    let active = true;
+    fetchJeongsiChanceData(
+      SCORE_UNIVERSITIES.map((u) => u.name),
+      JEONGSI_SCORE_YEAR,
+    )
+      .then((next) => active && setData(next))
+      .catch(() => active && setDataFailed(true));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -113,12 +122,24 @@ function StudentScores({ studentId }: { studentId: string }) {
   }
 
   return (
-    <>
+    <div className="space-y-6">
       <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-slate-800">정시원서 카드별 점수</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          {picker}
           <CsatScoresButton studentId={studentId} onScores={receiveScores} />
         </div>
+        {!scores ? (
+          <p className="text-sm text-slate-500">수능 성적을 입력하면 학과별 합격 확률이 나와요.</p>
+        ) : dataFailed ? (
+          <p className="text-sm text-slate-500">모집요강과 지난 입결을 불러오지 못했어요. 새로고침해 주세요.</p>
+        ) : data && forecaster ? (
+          <JeongsiChanceTable offerings={data.offerings} forecaster={forecaster} scores={scores} />
+        ) : (
+          <p className="text-sm text-slate-500">불러오는 중이에요.</p>
+        )}
+      </Card>
+      <Card className="space-y-4">
+        <h3 className="text-sm font-bold text-slate-800">내 원서 카드</h3>
         {failed ? (
           <p className="text-sm text-slate-500">원서 카드를 불러오지 못했어요. 새로고침해 주세요.</p>
         ) : cards === null ? (
@@ -128,23 +149,24 @@ function StudentScores({ studentId }: { studentId: string }) {
         ) : (
           <div className="grid items-start gap-3 lg:grid-cols-2">
             {cards.map((card) => (
-              <CardScore key={card.id} card={card} scores={scores} onSave={saveScore} />
+              <CardScore key={card.id} card={card} scores={scores} forecaster={forecaster} onSave={saveScore} />
             ))}
           </div>
         )}
       </Card>
-      <OtherProgram scores={scores} />
-    </>
+    </div>
   );
 }
 
 function CardScore({
   card,
   scores,
+  forecaster,
   onSave,
 }: {
   card: WonseoCard;
   scores: StudentCsatScores | null;
+  forecaster: JeongsiForecaster | null;
   onSave: (card: WonseoCard, text: string) => Promise<void>;
 }) {
   const university = findScoreUniversity(card.university ?? "");
@@ -166,6 +188,10 @@ function CardScore({
     : text.trim() === "" && computed !== null && program && !program.partial
       ? { score: computed, max: program.max }
       : null;
+  const forecast =
+    mine && university && program && !(result?.ok && result.warning) && (mine.max === null || mine.max === program.max)
+      ? (forecaster?.(university, program, card.department ?? "", card.sub_category?.trim() || "일반전형", mine.score) ?? null)
+      : null;
   const comparisons = mine ? compareWithCuts(mine, card.recent_results ?? []) : [];
 
   async function save(value: string) {
@@ -178,10 +204,14 @@ function CardScore({
   return (
     <section className="space-y-3 rounded-2xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-xs font-bold text-white">{card.recruitment_group}</span>
         <h4 className="text-sm font-bold text-slate-900">
-          {card.university} {card.department}
+          {card.recruitment_group} {card.university} {card.department}
         </h4>
+        {forecast && (
+          <span className={`ml-auto text-lg font-bold ${probabilityColor(forecast.probability)}`}>
+            {formatProbability(forecast.probability)}
+          </span>
+        )}
       </div>
 
       {!university || found === "unsupported" ? (
@@ -246,7 +276,9 @@ function CardScore({
         )}
       </div>
 
+      {forecast && <ForecastYears forecast={forecast} scores={scores} />}
       {mine &&
+        !forecast &&
         (comparisons.length === 0 ? (
           <p className="text-xs text-slate-500">카드에 지난 입결의 환산 컷을 적으면 차이를 보여줘요.</p>
         ) : (
@@ -277,11 +309,9 @@ function CardScore({
                 ))}
               </tbody>
             </table>
-            <p className="text-xs leading-relaxed text-slate-500">
-              {comparisons.some((c) => c.unknownMax) &&
-                "‘만점 확인 필요’는 만점이 적혀 있지 않은 해예요. 만점이 지금과 다르면 이 차이는 맞지 않아요. "}
-              수능 난이도와 대학의 반영 방법이 해마다 달라서, 컷보다 높아도 합격을 뜻하지는 않아요.
-            </p>
+            {comparisons.some((c) => c.unknownMax) && (
+              <p className="text-xs text-slate-500">만점이 지금과 다르면 이 차이는 맞지 않아요.</p>
+            )}
           </div>
         ))}
     </section>
@@ -312,7 +342,7 @@ function ScoreDetail({
         <>
           <p className="text-slate-600">
             <b className="text-xl text-slate-900">{result.total}</b>
-            {program.max ? ` / ${program.max}점` : "점"}
+점
           </p>
           <p className="leading-relaxed text-slate-600">
             {result.parts.map((p) => `${p.label} ${Math.round(p.value * 10000) / 10000}`).join(" + ")}
@@ -330,52 +360,7 @@ function ScoreDetail({
             : "수능 성적을 입력하면 계산해요."}
         </p>
       )}
-      <p className="leading-relaxed text-slate-500">
-        {program.label} 기준.{" "}
-        <a href={university.url} target="_blank" rel="noreferrer" className="underline">
-          {university.source}
-        </a>
-        . {university.checked} 학교폭력 조치 감점은 넣지 않았어요.
-      </p>
     </div>
   );
 }
 
-/** 카드가 없어도 다른 모집단위 점수를 바로 확인한다. 저장하지 않는다. */
-function OtherProgram({ scores }: { scores: StudentCsatScores | null }) {
-  const [universityName, setUniversityName] = useState(SCORE_UNIVERSITIES[0].name);
-  const [unit, setUnit] = useState("");
-  const university = SCORE_UNIVERSITIES.find((u) => u.name === universityName)!;
-  const program = university.programs.find((p) => p.units.includes(unit));
-  return (
-    <Card className="space-y-3">
-      <h3 className="text-sm font-bold text-slate-800">다른 모집단위 계산해 보기</h3>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <select
-          value={universityName}
-          onChange={(e) => {
-            setUniversityName(e.target.value);
-            setUnit("");
-          }}
-          aria-label="대학"
-          className={FIELD_CLASS}
-        >
-          {[...SCORE_UNIVERSITIES].sort((a, b) => a.name.localeCompare(b.name, "ko")).map((u) => (
-            <option key={u.name}>{u.name}</option>
-          ))}
-        </select>
-        <select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="모집단위" className={FIELD_CLASS}>
-          <option value="">모집단위 선택</option>
-          {university.programs.map((p) => (
-            <optgroup key={p.label} label={p.label}>
-              {p.units.map((u) => (
-                <option key={u}>{u}</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </div>
-      {program && <ScoreDetail university={university} program={program} scores={scores} />}
-    </Card>
-  );
-}

@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/client";
 import { altUniversity, latestOfferingYear } from "@/lib/admission-offering-lookup";
 import { admissionTypeSimilarity } from "@/lib/admission-cutoff-lookup";
 import { emptyResultYear } from "@/components/wonseo/RecentResultsTable";
+import type { PastCut } from "@/lib/jeongsi-forecast";
 import type { AutocompleteOption } from "@/components/ui/AutocompleteInput";
 import type { AdmissionCutoff, AdmissionOffering, RecentResultYear } from "@/lib/database.types";
 
@@ -158,4 +159,60 @@ export function replaceAutoFilled(
   );
   for (const y of next) byYear.set(y.year, { ...y, myPosition: byYear.get(y.year)?.myPosition ?? "" });
   return [...byYear.values()].sort((a, b) => Number(b.year) - Number(a.year));
+}
+
+export type ChanceOffering = Pick<
+  AdmissionOffering,
+  "id" | "university" | "department" | "admission_type" | "recruitment_group" | "enrollment" | "final_enrollment"
+>;
+
+/** 환산점수를 계산할 수 있는 대학의 올해 모집단위(일반·지역인재전형)와 지난 합격선을 한 번에 받는다. */
+export async function fetchJeongsiChanceData(
+  universities: string[],
+  year: number,
+): Promise<{ offerings: ChanceOffering[]; cuts: PastCut[] }> {
+  const names = universities.flatMap(bothNames);
+  const supabase = createClient();
+  const [offerings, cuts] = await Promise.all([
+    fetchAllRows<ChanceOffering>((from, to) =>
+      supabase
+        .from("admission_offerings")
+        .select("id, university, department, admission_type, recruitment_group, enrollment, final_enrollment")
+        .eq("admission_period", "정시")
+        .eq("year", year)
+        .in("university", names)
+        .in("admission_type", ["일반전형", "지역인재전형", "지역인재"])
+        .neq("selection_model", "1단계")
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAllRows<PastCut>((from, to) =>
+      supabase
+        .from("admission_cutoffs")
+        .select(
+          "university, department, admission_type, year, converted_50, converted_70, max_score, korean, math, inquiry, average, competition_rate, additional_pass",
+        )
+        .eq("admission_period", "정시")
+        .eq("track", "수능")
+        .lt("year", year)
+        .in("university", names)
+        .not("converted_70", "is", null)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  return { offerings, cuts };
+}
+
+/** 한 번에 1,000행까지만 오므로 끝까지 나눠 받는다. */
+async function fetchAllRows<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) return rows;
+  }
 }

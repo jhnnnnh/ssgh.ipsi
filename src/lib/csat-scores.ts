@@ -67,16 +67,3 @@ export function parseCsatForm(form: CsatForm): Partial<StudentCsatScores> {
   }
   return out as Partial<StudentCsatScores>;
 }
-
-/** 버튼에 보일 등급 요약(예: "국2 수3 영1 탐2·3"). 아무 등급도 없으면 null. */
-export function csatSummary(s: StudentCsatScores | null): string | null {
-  if (!s) return null;
-  const inquiry = [s.inquiry1_grade, s.inquiry2_grade].filter((g) => g !== null).join("·");
-  const parts = [
-    s.korean_grade && `국${s.korean_grade}`,
-    s.math_grade && `수${s.math_grade}`,
-    s.english_grade && `영${s.english_grade}`,
-    inquiry && `탐${inquiry}`,
-  ].filter(Boolean);
-  return parts.length ? parts.join(" ") : null;
-}

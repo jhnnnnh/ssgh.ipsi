@@ -7,7 +7,6 @@ import { useToast } from "@/components/providers/ToastProvider";
 import { createClient } from "@/lib/supabase/client";
 import {
   CSAT_ROWS,
-  csatSummary,
   csatToForm,
   fieldKey,
   parseCsatForm,
@@ -102,7 +101,6 @@ function CsatScores({ studentId, onScores }: Parameters<typeof CsatScoresButton>
     showToast("수능 성적을 저장했습니다.", "success");
   }
 
-  const summary = csatSummary(saved);
   const set = (key: keyof CsatForm, value: string) => setForm((f) => ({ ...f, [key]: value }));
 
   return (
@@ -114,7 +112,6 @@ function CsatScores({ studentId, onScores }: Parameters<typeof CsatScoresButton>
       >
         <ClipboardList className="w-3 h-3" aria-hidden="true" />
         수능 성적
-        {summary ? ` ${summary}` : status === "ready" ? " 입력" : ""}
       </button>
       <Modal
         open={open}

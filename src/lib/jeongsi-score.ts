@@ -28,6 +28,8 @@ export type ScoreProgram = {
   oneInquiry?: boolean;
   /** 수학을 반영하지 않는지. */
   noMath?: boolean;
+  /** 산식에 그해 국어·수학 최고점이 들어가는지. 지난 해 점수로 바꿀 때 쓴다. */
+  usesTopScore?: boolean;
   /** 지원 조건이 맞지 않으면 알릴 말. */
   warn?: (s: Scores) => string | null;
   /** 수능 말고 더 반영되는 것이 있어 이 점수만으로는 입결과 비교할 수 없는 경우. */
@@ -41,6 +43,7 @@ export type ScoreUniversity = {
   /** 무엇으로 대조했는지 화면에 그대로 보여준다. */
   checked: string;
   usesPercentile?: boolean;
+  usesTopScore?: boolean;
   /** 대학이 정한 총점의 소수점 처리와 상한. */
   finish: (sum: number) => number;
   programs: ScoreProgram[];

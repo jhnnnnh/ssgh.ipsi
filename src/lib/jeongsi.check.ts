@@ -1,7 +1,7 @@
 // 실행: npx tsx src/lib/jeongsi.check.ts
 import assert from "node:assert/strict";
 import type { Roster, WonseoCard } from "./database.types";
-import { csatSummary, csatToForm, parseCsatForm } from "./csat-scores";
+import { csatToForm, parseCsatForm } from "./csat-scores";
 import { mergeUniversityNames, pickJeongsiResultYears, replaceAutoFilled, type JeongsiCutoffRow } from "./jeongsi-lookup";
 import { buildJeongsiSections, computeJeongsiRankLabels, overbookedGroups, submittedInOrder } from "./wonseo-rank";
 import {
@@ -69,6 +69,4 @@ assert.equal(Object.keys(parsed).length, 20);
 assert.throws(() => parseCsatForm({ ...form, inquiry1_standard: "101" }), /탐구 1 표준점수/);
 assert.throws(() => parseCsatForm({ ...form, math_grade: "0" }), /수학 등급/);
 assert.throws(() => parseCsatForm({ ...form, inquiry1_subject: "경제", inquiry2_subject: "경제" }), /같은 과목/);
-assert.equal(csatSummary({ ...parsed, student_id: "x", updated_at: "" } as never), "국2 탐3");
-assert.equal(csatSummary(null), null);
 console.log("jeongsi ok");

@@ -96,7 +96,7 @@ function TeacherDashboard() {
     { key: "status", label: "상담관리" },
     { key: "wonseo", label: `${mode}원서` },
     { key: "cutoffLookup", label: "대입정보" },
-    { key: "admissionProbability", label: mode === "정시" ? "환산점수" : "합격률계산기" },
+    { key: "admissionProbability", label: "합격률계산기" },
     { key: "calendar", label: "입시일정" },
     { key: "roster", label: "학생명단" },
     ...(isAdmin

@@ -284,6 +284,7 @@ export const MORE_UNIVERSITIES: ScoreUniversity[] = [
   },
   {
     name: "경상국립대",
+    usesTopScore: true,
     source: "경상국립대 2027학년도 정시모집요강(2026.11.26. 기준)과 평가원 표준점수 최고점(2026.12.10.)",
     url: "https://www.gnu.ac.kr/new",
     checked: "대학 공식 계산기의 계산 방식과 같아요.",
@@ -738,6 +739,7 @@ export const MORE_UNIVERSITIES: ScoreUniversity[] = [
         max: 1000,
         usesMathSubject: true,
         warn: medicalOnly,
+        usesTopScore: true,
         calc: ulsanMedical,
         units: [
           "의예과",
