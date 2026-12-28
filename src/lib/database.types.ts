@@ -636,6 +636,11 @@ export type Database = {
         Args: { kind: "group" | "submitted" | "card"; items: { id: string; pos: number; previous?: number; stamp?: string; gid?: string | null }[] };
         Returns: undefined;
       };
+      manage_imported_records: {
+        Args: {p_dataset:string; p_actor:string; p_year:number; p_period:string; p_revision:string;
+          p_id:string|null; p_patch:Record<string,string|number|null>|null; p_model:AdmissionCutModelRow|null; p_count:number};
+        Returns: undefined;
+      };
       apply_data_import: {
         Args: { p_dataset: string; p_batch: string; p_actor: string; p_year: number; p_period: string; p_filename: string;
           p_count: number; p_revision: string; p_model: AdmissionCutModelRow | null; p_merge: boolean };

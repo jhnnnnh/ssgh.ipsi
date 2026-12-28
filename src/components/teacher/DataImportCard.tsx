@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ImportRecords } from "./ImportRecords";
 import { Database, Download, Upload } from "lucide-react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useConfirm } from "@/components/providers/ConfirmProvider";
@@ -33,12 +34,14 @@ async function request<T>(dataset: ImportDataset, body?: object): Promise<T> {
 
 /** 표준 양식 → 파일 선택 → 미리보기 → 반영 → 이력·복원. 데이터 관리의 자료 3종이 같이 쓴다. */
 export function DataImportCard<D extends ImportDataset>({
-  dataset, name, controls, scopeLabel, downloadTemplate, parse, describeRow,
+  dataset, name, controls, onChanged, onlyYear, scopeLabel, downloadTemplate, parse, describeRow,
 }: {
   dataset: D;
   name: string;
   /** 파일을 고르기 전에 정해야 하는 입력(예: 지원 연도). */
   controls?: React.ReactNode;
+  onChanged?: () => void;
+  onlyYear?: number;
   scopeLabel: (year: number, period: string) => string;
   downloadTemplate: () => Promise<void>;
   parse: (file: File) => Promise<ParsedImport<ImportRows[D]>>;
@@ -46,6 +49,7 @@ export function DataImportCard<D extends ImportDataset>({
 }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const [scope,setScope]=useState<Summary["scopes"][number]>();
   const [summary, setSummary] = useState<Summary>();
   const [summaryError, setSummaryError] = useState("");
   const [preview, setPreview] = useState<ParsedImport<ImportRows[D]> & {
@@ -159,6 +163,7 @@ export function DataImportCard<D extends ImportDataset>({
       });
       toast(`${name} ${result.count.toLocaleString()}건을 반영했습니다.`, "success");
       setPreview(undefined);
+      onChanged?.();
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -173,13 +178,14 @@ export function DataImportCard<D extends ImportDataset>({
     setError("");
     try {
       if (!await confirm({
-        message: `${scopeLabel(item.year, item.period)} ${name} 자료를 이 파일을 올리기 전 상태로 되돌릴까요?`,
+        message: `${scopeLabel(item.year, item.period)} ${name} 자료를 이 변경 전 상태로 되돌릴까요?`,
         confirmLabel: "복원하기", danger: true,
       })) return;
       setBusy("복원 중…");
       await request(dataset, { action: "restore", batch: item.id });
       toast(`이전 ${name} 자료를 복원했습니다.`, "success");
       setPreview(undefined);
+      onChanged?.();
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -197,28 +203,36 @@ export function DataImportCard<D extends ImportDataset>({
   const canMerge = !!importRules[dataset].key && !!preview?.previous?.count;
   const previewScope = preview?.rows[0] && scopeOf(preview.rows[0]);
 
+  const scopes=summary?.scopes.filter(s=>onlyYear==null || s.year===onlyYear) ?? [];
+  const history=summary?.history.filter(h=>onlyYear==null || h.year===onlyYear) ?? [];
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
       <h3 className="flex items-center gap-2 font-bold text-slate-900">
         <Database className="size-4" /> {name}
       </h3>
-      {summary && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600" aria-label={`${name} 등록 상태`}>
-          {summary.scopes.length === 0 && <li>등록된 자료가 없습니다.</li>}
-          {summary.scopes.map((scope) => (
-            <li key={`${scope.year}${scope.period}`}>
-              {scopeLabel(scope.year, scope.period)} <b className="text-slate-900">{scope.row_count.toLocaleString()}건</b>
+      {summary && (scopes.length>0 || !onlyYear) && (
+        <ul className="divide-y divide-slate-100 border-y border-slate-200 text-sm text-slate-600" aria-label={`${name} 등록 상태`}>
+          {scopes.length === 0 && <li>등록된 자료가 없습니다.</li>}
+          {scopes.map((scope) => (
+            <li key={`${scope.year}${scope.period}`} className="flex items-center justify-between gap-2 py-2">
+              <span>
+              {scopeLabel(scope.year, scope.period)} <b className="text-slate-900">{scope.row_count.toLocaleString()}건</b></span>
+              <button type="button" className="shrink-0 rounded-lg px-2 py-1.5 font-bold text-indigo-700 hover:bg-slate-50"
+                disabled={!!busy} onClick={()=>setScope(scope)}>조회·관리</button>
             </li>
           ))}
         </ul>
       )}
+      {scope && <ImportRecords dataset={dataset} label={name+" · "+scopeLabel(scope.year,scope.period)}
+        allowClear={!onlyYear} year={scope.year} period={scope.period} onClose={()=>setScope(undefined)}
+        onChange={()=>{setPreview(undefined); void reload();onChanged?.();}}/>}
       {controls}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={buttonClass} onClick={download}>
+        {!onlyYear && <button type="button" className={buttonClass} onClick={download}>
           <Download className="size-4" /> 표준 양식
-        </button>
+        </button>}
         <label className={`${buttonClass} relative focus-within:ring-2 focus-within:ring-indigo-500 ${busy ? "opacity-50" : "cursor-pointer"}`}>
-          <Upload className="size-4" /> 엑셀 선택
+          <Upload className="size-4" /> {onlyYear ? "대교협 엑셀 선택" : "엑셀 선택"}
           <input aria-label={`${name} 엑셀 선택`} type="file" accept=".xlsx" disabled={!!busy} onChange={selectFile} className="sr-only" />
         </label>
       </div>
@@ -270,14 +284,14 @@ export function DataImportCard<D extends ImportDataset>({
           )}
         </div>
       )}
-      {summary && summary.history.length > 0 && (
+      {summary && history.length > 0 && (
         <details className="border-t border-slate-200 pt-3">
-          <summary className="cursor-pointer text-sm font-semibold">최근 등록 이력</summary>
+          <summary className="cursor-pointer text-sm font-semibold">최근 변경 이력</summary>
           <ul className="mt-2 divide-y divide-slate-200">
-            {summary.history.map((item) => (
+            {history.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                 <span className="min-w-0 break-words">
-                  {dateFormat.format(new Date(item.applied_at))} · {scopeLabel(item.year, item.period)} · {item.added_count.toLocaleString()}건{item.merged && " 추가·수정"} · {item.filename}
+                  {dateFormat.format(new Date(item.applied_at))} · {scopeLabel(item.year, item.period)} · {item.added_count || item.previous_count}건{item.merged && !item.filename.startsWith("개별 ") && " 추가·수정"} · {item.filename}
                   {item.restored_at && " · 복원됨"}
                 </span>
                 {item.id === summary.restoreId && (
