@@ -129,7 +129,7 @@ function StudentScores({ studentId, picker }: { studentId: string; picker?: Reac
           <CsatScoresButton studentId={studentId} onScores={receiveScores} />
         </div>
         {!scores ? (
-          <p className="text-sm text-slate-500">수능 성적을 입력하면 학과별 합격 확률이 나와요.</p>
+          <p className="text-sm text-slate-500">수능 성적을 입력하면 학과별 합격률이 나와요.</p>
         ) : dataFailed ? (
           <p className="text-sm text-slate-500">모집요강과 지난 입결을 불러오지 못했어요. 새로고침해 주세요.</p>
         ) : data && forecaster ? (
