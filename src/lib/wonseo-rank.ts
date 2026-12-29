@@ -11,11 +11,20 @@ export function groupOrder(card: Pick<WonseoCard, "recruitment_group">): number 
   return card.recruitment_group ? RECRUITMENT_GROUPS.indexOf(card.recruitment_group) : 0;
 }
 
-/** "접수한 원서" 순서: 정시는 군별로 모으고, 그 안에서 학생이 정한 순서를 따른다. */
+/**
+ * "접수한 원서" 순서: 정시는 군별로 모으고, 그 안에서 학생이 정한 순서를 따른다. 번호가 겹친 카드는
+ * 카드 순서로 가른다. 읽어 온 순서에 맡기면 정렬 없이 읽는 교사 표와 카드 보기가 어긋난다.
+ */
 export function submittedInOrder(cards: WonseoCard[]): WonseoCard[] {
   return cards
     .filter((c) => c.is_submitted)
-    .sort((a, b) => groupOrder(a) - groupOrder(b) || a.submitted_sort_order - b.submitted_sort_order);
+    .sort(
+      (a, b) =>
+        groupOrder(a) - groupOrder(b) ||
+        a.submitted_sort_order - b.submitted_sort_order ||
+        a.sort_order - b.sort_order ||
+        (a.created_at ?? "").localeCompare(b.created_at ?? ""),
+    );
 }
 
 /**

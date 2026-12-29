@@ -120,3 +120,15 @@ assert.deepEqual(
   [["top", "1지망"], ["first", "2지망"], ["last", "3지망"], ["memo", "예비용"]],
 );
 console.log("rank order ok");
+
+// 접수 순서 번호가 겹쳐도 DB가 준 순서와 상관없이 카드 보기처럼 드래그한 순서로 가른다.
+const tied = buildWonseoListRows(
+  roster,
+  [
+    card("30201", { id: "late", submitted_sort_order: 5, sort_order: 4 }),
+    card("30201", { id: "early", submitted_sort_order: 5, sort_order: 1 }),
+  ],
+  "submitted",
+);
+assert.deepEqual(tied.map((r) => r.card.id), ["early", "late"]);
+console.log("submitted tie ok");

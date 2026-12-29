@@ -169,7 +169,7 @@ export function useWonseoCards({
       const turningOn = !card.is_submitted;
       // 별표 목록의 순서는 일반 카드 순서와 독립적이다. 새 카드는 접수 목록 마지막에 붙인다.
       const patch: { is_submitted: boolean; submitted_sort_order?: number } = { is_submitted: turningOn };
-      if (turningOn) patch.submitted_sort_order = cards.filter((item) => item.is_submitted).length;
+      if (turningOn) patch.submitted_sort_order = Math.max(-1, ...cards.filter((item) => item.is_submitted).map((item) => item.submitted_sort_order)) + 1;
 
       const { error } = await supabase.from("wonseo_cards").update(patch).eq("id", card.id).eq("updated_at", card.updated_at).select("id").single();
       if (error) {
