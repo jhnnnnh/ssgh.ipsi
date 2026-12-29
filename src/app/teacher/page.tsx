@@ -101,7 +101,7 @@ function TeacherDashboard() {
     { key: "roster", label: "학생명단" },
     ...(isAdmin
       ? [
-          { key: "gradeOverview", label: canSwitchClass ? "학년 현황" : mode === "수시" ? "담당 반 현황 · 전교 분석" : "담당 반 현황" },
+          { key: "gradeOverview", label: "입시현황" },
           { key: "teachers", label: "교사 계정 관리" },
           { key: "cutoffs", label: "데이터 관리" },
         ]

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BarChart3, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import type { AdminWonseoOverviewRow, SchoolAdmissionResult } from "@/lib/database.types";
+import type { AdminWonseoOverviewRow, SchoolAdmissionResult, WonseoCard } from "@/lib/database.types";
 import { findRiskyStudents, groupByProgram, summarizePastResults, type StudentCard } from "@/lib/grade-overview";
 import { fetchAllRows } from "@/lib/school-results-excel";
 import { mockGradesFromRow, type MockGrades } from "@/lib/suneung-minimum";
@@ -24,7 +24,39 @@ const VIEWS = [
   { key: "forecast", label: "예측 검증" },
 ] as const;
 
-/** 관리자 모드 전용(테스트): 학년 전체 원서 지원 현황·교내 겹침·원서 조합 위험 학생, 수능최저 판정, 선배 합격 지도. */
+type JeongsiCard = Pick<
+  WonseoCard,
+  | "id" | "student_id" | "university" | "department" | "recruitment_group" | "sub_category"
+  | "level" | "status" | "is_submitted" | "calculated_grade" | "recent_results" | "min_standard"
+>;
+
+/** admin_wonseo_overview는 수시 카드만 준다. 정시는 거기서 학생 명단만 쓰고 카드를 정시 것으로 바꾼다. */
+async function withJeongsiCards(overview: AdminWonseoOverviewRow[]): Promise<AdminWonseoOverviewRow[]> {
+  const cards = await fetchAllRows<JeongsiCard>((from, to) =>
+    createClient()
+      .from("wonseo_cards")
+      .select(
+        "id, student_id, university, department, recruitment_group, sub_category, level, status, is_submitted, calculated_grade, recent_results, min_standard",
+      )
+      .eq("admission_period", "정시")
+      .order("id")
+      .range(from, to),
+  );
+  const students = new Map(overview.map((r) => [r.student_id, r]));
+  return [...students.values()].flatMap((student): AdminWonseoOverviewRow[] => {
+    const own = cards.filter((c) => c.student_id === student.student_id);
+    if (own.length === 0) return [{ ...student, card_id: null, university: null, department: null }];
+    return own.map(({ id, recruitment_group, sub_category, ...card }) => ({
+      ...student,
+      ...card,
+      card_id: id,
+      category: [recruitment_group, sub_category?.trim()].filter(Boolean).join(" "),
+    }));
+  });
+}
+
+/** 관리자 모드 전용(테스트): 학년 전체 원서 지원 현황·교내 겹침·원서 조합 위험 학생, 수능최저 판정, 선배 합격 지도.
+ * 정시는 지원 현황만 보여준다. 나머지는 내신 등급·수능최저·지난 수시 결과로 만든 화면이다. */
 export function GradeOverviewTab({ mode }: { mode: "수시" | "정시" }) {
   const [rows, setRows] = useState<AdminWonseoOverviewRow[] | null>(null);
   const [past, setPast] = useState<PastRow[]>([]);
@@ -40,28 +72,30 @@ export function GradeOverviewTab({ mode }: { mode: "수시" | "정시" }) {
       const [overview, results, mocks] = await Promise.all([
         fetchAllRows<AdminWonseoOverviewRow>((from, to) =>
           supabase.rpc("admin_wonseo_overview").order("student_id").order("card_id").range(from, to),
-        ).then(
+        ).then((data) => (mode === "정시" ? withJeongsiCards(data) : data)).then(
           (data) => ({ data, error: null }),
           (error: unknown) => ({ data: null, error }),
         ),
-        fetchAllRows<PastRow>((from, to) =>
-          supabase
-            .from("school_admission_results")
-            .select("university, department, admission_type, track, final_stage, gpa, result_year")
-            .order("id")
-            .range(from, to),
-        ).catch(() => []),
+        mode === "정시"
+          ? []
+          : fetchAllRows<PastRow>((from, to) =>
+              supabase
+                .from("school_admission_results")
+                .select("university, department, admission_type, track, final_stage, gpa, result_year")
+                .order("id")
+                .range(from, to),
+            ).catch(() => []),
         supabase.from("student_mock_grades").select("*"),
       ]);
       if (overview.error) {
-        setError("학년 현황을 불러오지 못했습니다.");
+        setError("입시현황을 불러오지 못했습니다.");
         return;
       }
       setRows(overview.data ?? []);
       setPast(results);
       setMockGrades(new Map((mocks.data ?? []).map((m) => [m.student_id, mockGradesFromRow(m)])));
     })();
-  }, []);
+  }, [mode]);
 
   const grades = useMemo(() => [...new Set((rows ?? []).map((r) => r.grade))].sort(), [rows]);
   const activeGrade = grade ?? grades.at(-1) ?? null;
@@ -110,8 +144,8 @@ export function GradeOverviewTab({ mode }: { mode: "수시" | "정시" }) {
         </span>
       </div>}
 
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="학년 현황 보기">
-        {VIEWS.filter(v => mode === "수시" || (v.key !== "results" && v.key !== "forecast")).map((v) => (
+      {mode === "수시" && <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="입시현황 보기">
+        {VIEWS.map((v) => (
           <button
             key={v.key}
             type="button"
@@ -127,7 +161,7 @@ export function GradeOverviewTab({ mode }: { mode: "수시" | "정시" }) {
             {v.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {analysis && <ResultAnalysis key={view} verification={view === "forecast"} />}
       {!analysis && error && <p className="text-red-600">{error}</p>}
@@ -143,7 +177,7 @@ export function GradeOverviewTab({ mode }: { mode: "수시" | "정시" }) {
 
       {rows && view === "overview" && (
         <>
-          <section className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
+          {mode === "수시" && <section className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -178,7 +212,7 @@ export function GradeOverviewTab({ mode }: { mode: "수시" | "정시" }) {
                 ))}
               </ul>
             )}
-          </section>
+          </section>}
 
           <section className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
             <div className="flex flex-wrap items-start gap-3">

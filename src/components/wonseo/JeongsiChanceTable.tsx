@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { RotateCcw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, RotateCcw, Search } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import {
@@ -78,6 +78,34 @@ export function ForecastYears({ forecast, scores }: { forecast: JeongsiForecast;
 
 const difference = (row: Row) => (row.forecast ? Math.round((row.score - row.forecast.line) * 100) / 100 : null);
 
+const seatsOf = (row: Row) => row.offering.final_enrollment ?? row.offering.enrollment;
+const shownPercent = (row: Row) =>
+  row.forecast && Math.min(95, Math.max(5, Math.round(row.forecast.probability * 100)));
+
+const COLUMNS: { label: string; className?: string; value: (row: Row) => number | string | null }[] = [
+  { label: "합격 확률", className: "text-right", value: shownPercent },
+  { label: "모집군", className: "hidden sm:table-cell", value: (r) => r.offering.recruitment_group },
+  { label: "대학", className: "hidden sm:table-cell", value: (r) => r.university },
+  { label: "학과", value: (r) => r.offering.department },
+  { label: "전형", className: "hidden md:table-cell", value: (r) => r.offering.admission_type },
+  { label: "모집인원", className: "text-right hidden sm:table-cell", value: seatsOf },
+  { label: "내 점수", className: "text-right", value: (r) => r.score },
+  { label: "예상 합격선", className: "text-right hidden sm:table-cell", value: (r) => r.forecast?.line ?? null },
+  { label: "차이", className: "text-right", value: difference },
+];
+const DEFAULT_SORT = { label: "합격 확률", descending: true };
+
+/** 값이 같으면 원래 순서를 지키고, 값이 없는 학과는 방향과 상관없이 맨 아래에 둔다. */
+function sortRows(rows: Row[], sort: typeof DEFAULT_SORT): Row[] {
+  const { value } = COLUMNS.find((c) => c.label === sort.label)!;
+  return [...rows].sort((a, b) => {
+    const [x, y] = [value(a), value(b)];
+    if (x === null || y === null) return Number(x === null) - Number(y === null);
+    const order = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko");
+    return sort.descending ? -order : order;
+  });
+}
+
 /** 한 학생의 수능 성적으로 계산할 수 있는 모든 학과의 합격 확률. */
 export function JeongsiChanceTable({
   offerings,
@@ -89,6 +117,7 @@ export function JeongsiChanceTable({
   scores: StudentCsatScores;
 }) {
   const [filter, setFilter] = useState(EMPTY_FILTER);
+  const [sort, setSort] = useState(DEFAULT_SORT);
   const [opened, setOpened] = useState<Row | null>(null);
   const set = (patch: Partial<typeof EMPTY_FILTER>) => setFilter((f) => ({ ...f, ...patch }));
   const filtered = Object.values(filter).some(Boolean);
@@ -119,8 +148,7 @@ export function JeongsiChanceTable({
       ];
     });
     // 확률이 높은 순. 화면에 같은 %로 적히면 합격선에 가까운 학과를 먼저, 확률이 없는 학과는 맨 아래에 둔다.
-    const order = (r: Row) =>
-      r.forecast ? Math.min(95, Math.max(5, Math.round(r.forecast.probability * 100))) : r.blocked ? -2 : -1;
+    const order = (r: Row) => shownPercent(r) ?? (r.blocked ? -2 : -1);
     const gap = (r: Row) => Math.abs(difference(r) ?? 0) / (r.max ?? 1);
     return { rows: rows.sort((a, b) => order(b) - order(a) || gap(a) - gap(b)), missing: [...missing] };
   }, [offerings, forecaster, scores]);
@@ -131,7 +159,8 @@ export function JeongsiChanceTable({
   );
   const word = filter.query.replace(/\s/g, "");
   const range = PROBABILITY_RANGES[filter.range];
-  const shown = rows.filter((r) => {
+  const sorted = useMemo(() => sortRows(rows, sort), [rows, sort]);
+  const shown = sorted.filter((r) => {
     const percent = r.forecast && Math.round(r.forecast.probability * 100);
     return (
       (!filter.group || r.offering.recruitment_group === filter.group) &&
@@ -207,21 +236,37 @@ export function JeongsiChanceTable({
           <table className="text-xs border-collapse w-full">
             <thead>
               <tr>
-                <th className={cn(TH, "text-right")}>합격 확률</th>
-                <th className={cn(TH, "text-left hidden sm:table-cell")}>모집군</th>
-                <th className={cn(TH, "text-left hidden sm:table-cell")}>대학</th>
-                <th className={cn(TH, "text-left")}>학과</th>
-                <th className={cn(TH, "text-left hidden md:table-cell")}>전형</th>
-                <th className={cn(TH, "text-right hidden sm:table-cell")}>모집인원</th>
-                <th className={cn(TH, "text-right")}>내 점수</th>
-                <th className={cn(TH, "text-right hidden sm:table-cell")}>예상 합격선</th>
-                <th className={cn(TH, "text-right")}>차이</th>
+                {COLUMNS.map(({ label, className }) => {
+                  const active = sort.label === label;
+                  const numeric = className?.includes("text-right") ?? false;
+                  const Arrow = sort.descending ? ArrowDown : ArrowUp;
+                  return (
+                    <th
+                      key={label}
+                      aria-sort={active ? (sort.descending ? "descending" : "ascending") : undefined}
+                      className={cn(TH, "text-left", className)}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          // 숫자는 큰 값부터, 글자는 가나다순부터. 다시 누르면 반대로 바뀐다.
+                          setSort({ label, descending: active ? !sort.descending : numeric });
+                          e.currentTarget.closest("div")?.scrollTo({ top: 0 });
+                        }}
+                        className={cn("inline-flex items-center gap-1 font-bold", numeric && "flex-row-reverse")}
+                      >
+                        {label}
+                        <Arrow aria-hidden className={cn("w-3 h-3", !active && "invisible")} />
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
               {shown.map((r) => {
                 const diff = difference(r);
-                const seats = r.offering.final_enrollment ?? r.offering.enrollment;
+                const seats = seatsOf(r);
                 return (
                   <tr
                     key={r.offering.id}
@@ -275,7 +320,7 @@ export function JeongsiChanceTable({
 
 function RowDetail({ row, scores }: { row: Row; scores: StudentCsatScores }) {
   const { offering, forecast } = row;
-  const seats = offering.final_enrollment ?? offering.enrollment;
+  const seats = seatsOf(row);
   return (
     <div className="space-y-4">
       <div className="flex items-end justify-between gap-4">
