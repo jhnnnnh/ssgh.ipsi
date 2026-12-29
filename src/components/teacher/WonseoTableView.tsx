@@ -136,8 +136,9 @@ function StudentRows({
               className="bg-white text-slate-900 font-bold text-center align-middle px-2 py-2 whitespace-nowrap sticky left-0 z-10"
             >
               {student.name}
+              {/* pl-4는 숨은 연필(12px+간격 4px)만큼의 균형추다. 없으면 숫자가 이름보다 왼쪽에 선다. */}
               <span className="block text-[10px] font-normal text-slate-400">
-                <CopyCell value={birth} label="생년월일" className="text-center" onCommit={(v) => onBirthChange(student.studentId, v)} />
+                <CopyCell value={birth} label="생년월일" className="text-center pl-4" onCommit={(v) => onBirthChange(student.studentId, v)} />
               </span>
             </td>
           )}

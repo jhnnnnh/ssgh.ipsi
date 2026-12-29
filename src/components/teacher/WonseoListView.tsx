@@ -8,11 +8,13 @@ import {
   buildWonseoListColumns,
   buildWonseoListRows,
   filterSortListRows,
+  textWidthEm,
   type WonseoListFilter,
   type WonseoListResult,
   type WonseoListRow,
   type WonseoListSort,
 } from "@/lib/wonseo-table-data";
+import { resultBadge } from "@/lib/wonseo-result";
 import {
   LevelCell,
   ResultCell,
@@ -82,10 +84,16 @@ export function WonseoListView({
     );
   }
 
-  // 생년월일은 화면에서만 수험번호 앞에 둔다(합격자 조회에 둘이 같이 필요하다). 엑셀 열은 그대로다.
-  const viewColumns = submitted
-    ? columns.flatMap((c) => (c.label === "수험번호" ? [{ label: "생년월일", widthEm: 8 }, c] : [c]))
-    : columns;
+  // 화면의 결과 칸은 칩("예비 6 ▾ 등록")만 보이므로 그 글자에 맞춘다. 공용 너비는 경로까지 적는 엑셀용이라 넓다.
+  // 4.7 = 칸 여백 2 + 칩 테두리·여백·화살표 2.7
+  const resultWidthEm =
+    4.7 + Math.max(2, ...rows.map((r) => textWidthEm(resultBadge(r.card).label + (r.card.enrolled ? " 등록" : ""))));
+  // 생년월일은 화면에서만 수험번호 뒤에 둔다(합격자 조회에 둘이 같이 필요하다). 엑셀 열은 그대로다.
+  const viewColumns = columns.flatMap((c) => {
+    if (c.label === "결과") return [{ ...c, widthEm: resultWidthEm }];
+    if (submitted && c.label === "수험번호") return [c, { label: "생년월일", widthEm: 8 }];
+    return [c];
+  });
   const tableWidthEm = viewColumns.reduce((sum, c) => sum + c.widthEm, 0);
 
   return (
@@ -276,11 +284,11 @@ export function WonseoListView({
                     </td>
                     {submitted && (
                       <>
-                        <td className="px-3 py-2 text-[10px] text-slate-500">
-                          <CopyCell value={births.get(row.studentId) ?? ""} label="생년월일" onCommit={(v) => onBirthChange(row.studentId, v)} />
-                        </td>
                         <td className="px-3 py-2">
                           <ApplicationNumberCell card={card} onPatch={onPatch} />
+                        </td>
+                        <td className="px-3 py-2 text-[10px] text-slate-500">
+                          <CopyCell value={births.get(row.studentId) ?? ""} label="생년월일" onCommit={(v) => onBirthChange(row.studentId, v)} />
                         </td>
                         <td className="px-3 py-2">
                           <ScheduleCell card={card} onPatch={onPatch} />
