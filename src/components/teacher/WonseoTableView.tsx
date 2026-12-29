@@ -52,12 +52,16 @@ export function WonseoTableView({
 
   return (
     <div className="overflow-x-auto isolate rounded-2xl border border-slate-200">
-      <table className="text-xs border-collapse w-full table-fixed min-w-max">
+      {/* 이름·구분은 고정 폭, 남는 폭은 폭을 안 정한 지망 열만 나눠 갖는다. 지망 열은 최소 130px. */}
+      <table
+        className="text-xs border-collapse w-full table-fixed"
+        style={{ minWidth: 64 + 80 + 130 * columns.headers.length }}
+      >
         <colgroup>
-          <col className="w-[72px]" />
+          <col className="w-16" />
           <col className="w-20" />
           {columns.headers.map((h) => (
-            <col key={h} className="w-[130px]" />
+            <col key={h} />
           ))}
         </colgroup>
         <thead>
@@ -67,8 +71,8 @@ export function WonseoTableView({
                 key={h}
                 className={cn(
                   "bg-slate-900 text-white font-bold px-3 py-2.5 text-left whitespace-nowrap sticky top-0 z-20",
-                  // 이름·구분 두 열은 좌우로 밀 때 고정한다(이름 열 너비 72px).
-                  i === 0 ? "left-0" : "left-[72px]",
+                  // 이름·구분 두 열은 좌우로 밀 때 고정한다(이름 열 너비 w-16 = 4rem).
+                  i === 0 ? "left-0 text-center!" : "left-16",
                 )}
               >
                 {h}
@@ -144,7 +148,7 @@ function StudentRows({
               </span>
             </td>
           )}
-          <td className="text-slate-400 font-semibold px-3 py-2 whitespace-nowrap sticky left-[72px] z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
+          <td className="text-slate-400 font-semibold px-3 py-2 whitespace-nowrap sticky left-16 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
             {label}
           </td>
           {cells.map((card, i) => (
