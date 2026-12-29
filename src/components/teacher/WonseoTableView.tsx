@@ -54,7 +54,7 @@ export function WonseoTableView({
     <div className="overflow-x-auto isolate rounded-2xl border border-slate-200">
       <table className="text-xs border-collapse w-full table-fixed min-w-max">
         <colgroup>
-          <col className="w-24" />
+          <col className="w-[72px]" />
           <col className="w-20" />
           {columns.headers.map((h) => (
             <col key={h} className="w-[130px]" />
@@ -67,8 +67,8 @@ export function WonseoTableView({
                 key={h}
                 className={cn(
                   "bg-slate-900 text-white font-bold px-3 py-2.5 text-left whitespace-nowrap sticky top-0 z-20",
-                  // 이름·구분 두 열은 좌우로 밀 때 고정한다(이름 열 너비 w-24 = 6rem).
-                  i === 0 ? "left-0" : "left-24",
+                  // 이름·구분 두 열은 좌우로 밀 때 고정한다(이름 열 너비 72px).
+                  i === 0 ? "left-0" : "left-[72px]",
                 )}
               >
                 {h}
@@ -135,16 +135,16 @@ function StudentRows({
           {li === 0 && (
             <td
               rowSpan={rowLabels.length}
-              className="bg-white text-slate-900 font-bold text-center align-middle px-2 py-2 whitespace-nowrap sticky left-0 z-10"
+              className="bg-white text-slate-900 font-bold text-center align-middle px-1 py-2 whitespace-nowrap sticky left-0 z-10"
             >
               {student.name}
-              {/* pl-4는 숨은 연필(12px+간격 4px)만큼의 균형추다. 없으면 숫자가 이름보다 왼쪽에 선다. */}
+              {/* -mr-4로 숨은 연필(12px+간격 4px)의 자리를 없앤다. 안 그러면 숫자가 이름보다 왼쪽에 선다. */}
               <span className="block text-[10px] font-normal text-slate-400">
-                <CopyCell value={birth} label="생년월일" className="text-center pl-4" onCommit={(v) => onBirthChange(student.studentId, v)} />
+                <CopyCell value={birth} label="생년월일" className="text-center [&>button:last-child]:-mr-4" onCommit={(v) => onBirthChange(student.studentId, v)} />
               </span>
             </td>
           )}
-          <td className="text-slate-400 font-semibold px-3 py-2 whitespace-nowrap sticky left-24 z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
+          <td className="text-slate-400 font-semibold px-3 py-2 whitespace-nowrap sticky left-[72px] z-10 bg-white shadow-[1px_0_0_0_#e2e8f0]">
             {label}
           </td>
           {cells.map((card, i) => (
