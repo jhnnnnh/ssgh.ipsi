@@ -1,7 +1,7 @@
 import { todayDateString } from "@/lib/time";
 import type { Workbook } from "exceljs";
 import { resultText } from "@/lib/wonseo-result";
-import type { AdmissionMode, Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, SupportLevel, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
 import {
   WONSEO_SUBMITTED_TABLE_ROW_LABELS,
   WONSEO_TABLE_ROW_LABELS,
@@ -36,6 +36,7 @@ export async function exportWonseoExcel(
   cards: WonseoCard[],
   variant: "all" | "submitted" = "all",
   mode: AdmissionMode = "수시",
+  groups: WonseoCardGroup[] = [],
 ) {
   const ExcelJS = (await import("exceljs")).default;
   const rowLabels: readonly string[] = variant === "submitted" ? WONSEO_SUBMITTED_TABLE_ROW_LABELS : WONSEO_TABLE_ROW_LABELS;
@@ -44,7 +45,7 @@ export async function exportWonseoExcel(
       ? (card, label) => wonseoSubmittedTableCellValue(card, label as (typeof WONSEO_SUBMITTED_TABLE_ROW_LABELS)[number])
       : (card, label) => wonseoTableCellValue(card, label as (typeof WONSEO_TABLE_ROW_LABELS)[number]);
   const { students } =
-    variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards);
+    variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards, groups);
   const columns = buildChoiceColumns(students, mode);
 
   const workbook = new ExcelJS.Workbook();
@@ -129,12 +130,13 @@ export async function exportWonseoListExcel(
   variant: "all" | "submitted",
   groupByStudent: boolean,
   mode: AdmissionMode = "수시",
+  groups: WonseoCardGroup[] = [],
 ) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("원서 목록", { views: [{ state: "frozen", xSplit: 1, ySplit: 1 }] });
   // 엑셀 열 너비는 숫자 한 글자 폭 기준이라 em(한글 한 글자)의 약 2배다.
-  sheet.columns = buildWonseoListColumns(roster, cards, variant, mode).map((c) => ({
+  sheet.columns = buildWonseoListColumns(roster, cards, variant, mode, groups).map((c) => ({
     header: c.label,
     width: Math.round(c.widthEm * 1.8),
   }));

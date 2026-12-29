@@ -10,11 +10,12 @@ import {
   buildSubmittedWonseoTableData,
   buildWonseoTableData,
 } from "@/lib/wonseo-table-data";
-import type { AdmissionMode, Roster, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
 
 export function WonseoTableView({
   roster,
   cards,
+  groups,
   mode,
   variant = "all",
   onPatch,
@@ -22,6 +23,7 @@ export function WonseoTableView({
 }: {
   roster: Roster[];
   cards: WonseoCard[];
+  groups: WonseoCardGroup[];
   /** 정시는 지망 대신 모집군별 열로 보여준다. */
   mode: AdmissionMode;
   /** "submitted"면 접수 표시(is_submitted)된 카드만, 수험번호·일정 행을 더해 보여준다. */
@@ -33,7 +35,7 @@ export function WonseoTableView({
   const births = new Map(roster.map((r) => [r.student_id, r.birth_date ?? ""]));
   const rowLabels: readonly string[] =
     variant === "submitted" ? WONSEO_SUBMITTED_TABLE_ROW_LABELS : WONSEO_TABLE_ROW_LABELS;
-  const data = variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards);
+  const data = variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards, groups);
   const { students } = data;
   // 탭마다 지망 칸 수가 달라 표 폭이 바뀌지 않도록 최소 6칸(수시 6회)으로 맞춘다.
   const columns = buildChoiceColumns(students, mode, 6);

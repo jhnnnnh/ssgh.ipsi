@@ -29,7 +29,7 @@ import { exportWonseoExcel, exportWonseoListExcel } from "@/lib/wonseo-excel";
 import type { WonseoListRow, WonseoListSort } from "@/lib/wonseo-table-data";
 import { parseBirthDate } from "@/lib/birth-date";
 import { applyCardPatch } from "@/lib/wonseo-result";
-import type { AdmissionMode, Roster, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
 
 type ViewMode = "cards" | "table" | "submittedTable";
 
@@ -56,6 +56,13 @@ export function WonseoManageTab({
     sort: "student",
   });
   const [loadedCards, setAllCards] = useState<WonseoCard[]>([]);
+  const [allGroups, setAllGroups] = useState<WonseoCardGroup[]>([]);
+  // "지망 번호 받기" 스위치는 학생이 수시로 바꾸므로 명단을 읽은 때의 값을 쓰지 않고 표를 열 때 다시 읽는다.
+  const [rankSwitches, setRankSwitches] = useState(new Map<string, boolean>());
+  const tableRoster = useMemo(
+    () => roster.map((r) => ({ ...r, rank_auto_assign: rankSwitches.get(r.student_id) ?? r.rank_auto_assign })),
+    [roster, rankSwitches],
+  );
   // 모드를 바꾼 직후 새 목록이 오기 전에도 수시와 정시가 섞여 보이지 않게 한다.
   const allCards = useMemo(() => loadedCards.filter((c) => c.admission_period === mode), [loadedCards, mode]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -110,13 +117,21 @@ export function WonseoManageTab({
   const latestRequest = useRef(0);
   const reloadAll = async () => {
     const request = ++latestRequest.current;
-    const { data, error } = await fetchClassCards();
+    const ids = roster.map((r) => r.student_id);
+    const [{ data, error }, { data: groupData, error: groupError }, { data: switches, error: switchError }] = await Promise.all([
+      fetchClassCards(),
+      // 지망 번호를 카드 보기와 같게 매기려면 그룹 순서도 필요하다.
+      supabase.from("wonseo_card_groups").select("*").in("student_id", ids),
+      supabase.from("roster").select("student_id, rank_auto_assign").in("student_id", ids),
+    ]);
     if (request !== latestRequest.current) return;
-    if (error) {
+    if (error || groupError || switchError) {
       setTableStatus("error");
       return;
     }
     setAllCards(data ?? []);
+    setAllGroups(groupData ?? []);
+    setRankSwitches(new Map((switches ?? []).map((r) => [r.student_id, r.rank_auto_assign])));
     setTableStatus("ready");
   };
 
@@ -189,7 +204,7 @@ export function WonseoManageTab({
         return;
       }
       setExporting(true);
-      await exportWonseoListExcel(roster, allCards, listShown.rows, variant, listShown.sort === "student", mode);
+      await exportWonseoListExcel(tableRoster, allCards, listShown.rows, variant, listShown.sort === "student", mode, allGroups);
       setExporting(false);
       return;
     }
@@ -206,7 +221,7 @@ export function WonseoManageTab({
       setExporting(false);
       return;
     }
-    await exportWonseoExcel(roster, data, variant, mode);
+    await exportWonseoExcel(tableRoster, data, variant, mode, allGroups);
     setExporting(false);
   }
 
@@ -354,14 +369,14 @@ export function WonseoManageTab({
             </div>
             {tableLayout === "list" ? (
               <WonseoListView
-                roster={roster}
-                cards={allCards}
+                roster={tableRoster}
+                cards={allCards} groups={allGroups}
                 mode={mode}
                 onPatch={patchCard} onBirthChange={saveBirthDate}
                 onShownChange={setListShown}
               />
             ) : (
-              <WonseoTableView roster={roster} cards={allCards} mode={mode} onPatch={patchCard} onBirthChange={saveBirthDate} />
+              <WonseoTableView roster={tableRoster} cards={allCards} groups={allGroups} mode={mode} onPatch={patchCard} onBirthChange={saveBirthDate} />
             )}
           </div>
         ) : (
@@ -379,8 +394,8 @@ export function WonseoManageTab({
             </div>
             {tableLayout === "list" ? (
               <WonseoListView
-                roster={roster}
-                cards={allCards}
+                roster={tableRoster}
+                cards={allCards} groups={allGroups}
                 mode={mode}
                 variant="submitted"
                 onPatch={patchCard} onBirthChange={saveBirthDate}
@@ -388,8 +403,8 @@ export function WonseoManageTab({
               />
             ) : (
               <WonseoTableView
-                roster={roster}
-                cards={allCards}
+                roster={tableRoster}
+                cards={allCards} groups={allGroups}
                 mode={mode}
                 variant="submitted"
                 onPatch={patchCard} onBirthChange={saveBirthDate}

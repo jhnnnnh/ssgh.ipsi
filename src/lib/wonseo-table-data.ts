@@ -1,8 +1,8 @@
 import { normalizeDateInput } from "@/lib/time";
 import { resultBadge, resultText, type ResultTone } from "@/lib/wonseo-result";
-import { groupOrder, submittedInOrder } from "@/lib/wonseo-rank";
+import { buildCardSections, computeSectionRankLabels, groupOrder, submittedInOrder } from "@/lib/wonseo-rank";
 import { RECRUITMENT_GROUPS } from "@/lib/wonseo-constants";
-import type { AdmissionMode, Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, SupportLevel, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
 
 export const WONSEO_TABLE_ROW_LABELS = ["지원정도", "지망대학", "학과", "전형유형", "세부전형명", "결과"] as const;
 
@@ -54,15 +54,16 @@ export type WonseoTableStudentRow = {
   studentId: string;
   name: string;
   cards: WonseoCard[];
+  /** 수시 전체 원서의 "N지망"(카드 보기와 같은 번호). 번호를 안 받는 카드는 없다. */
+  rankLabels?: Map<string, string>;
 };
 
 export type WonseoTableData = {
   students: WonseoTableStudentRow[];
 };
 
-/** 수시는 등록순, 정시는 카드 화면과 같은 군별 순서다. */
+/** 카드 화면과 같은 순서: 정시는 군별로, 그 안에서는(수시는 전체가) 드래그로 정한 순서다. */
 function defaultSortKey(card: WonseoCard): string {
-  if (card.admission_period !== "정시") return card.created_at;
   return `${groupOrder(card)} ${String(card.sort_order).padStart(6, "0")} ${card.created_at}`;
 }
 
@@ -99,14 +100,16 @@ export function buildChoiceColumns(
   };
 }
 
-/** 원서 표(엑셀/화면 공용)를 위해 학생별로 카드를 그룹핑·정렬한다. sortKey를 바꾸면
+/** 원서 표(엑셀/화면 공용)를 위해 학생별로 카드를 그룹핑·정렬한다. groups는 수시 지망 번호에 쓴다. sortKey를 바꾸면
  * "접수한 원서 보기"처럼 다른 기준(submitted_sort_order)으로도 재사용할 수 있다. */
 export function buildWonseoTableData(
   roster: Roster[],
   cards: WonseoCard[],
-  sortKey: (card: WonseoCard) => string | number = defaultSortKey,
+  groups: WonseoCardGroup[] = [],
+  sortKey?: (card: WonseoCard) => string | number,
 ): WonseoTableData {
   const nameById = new Map(roster.map((r) => [r.student_id, r.name]));
+  const key = sortKey ?? defaultSortKey;
   const byStudent = new Map<string, WonseoCard[]>();
   for (const c of cards) {
     const list = byStudent.get(c.student_id) ?? [];
@@ -115,8 +118,8 @@ export function buildWonseoTableData(
   }
   for (const list of byStudent.values()) {
     list.sort((a, b) => {
-      const ka = sortKey(a);
-      const kb = sortKey(b);
+      const ka = key(a);
+      const kb = key(b);
       return ka < kb ? -1 : ka > kb ? 1 : 0;
     });
   }
@@ -124,11 +127,21 @@ export function buildWonseoTableData(
   const studentIds = Array.from(byStudent.keys()).sort();
 
   return {
-    students: studentIds.map((id) => ({
-      studentId: id,
-      name: nameById.get(id) ?? "",
-      cards: byStudent.get(id)!,
-    })),
+    students: studentIds.map((id) => {
+      const student = { studentId: id, name: nameById.get(id) ?? "", cards: byStudent.get(id)! };
+      // sortKey를 준 호출(접수한 원서)과 정시는 위 정렬이 곧 화면 순서다.
+      if (sortKey || student.cards[0].admission_period === "정시") return student;
+      const sections = buildCardSections(
+        student.cards,
+        groups.filter((g) => g.student_id === id),
+        roster.find((r) => r.student_id === id)?.rank_auto_assign ?? true,
+      );
+      const rankLabels = computeSectionRankLabels(sections);
+      const inView = sections.flatMap((s) => s.cards);
+      // 번호 없는 카드를 뒤로 보내야 학생별 표의 "N지망" 열과 번호가 맞는다.
+      const cards = [...inView.filter((c) => rankLabels.has(c.id)), ...inView.filter((c) => !rankLabels.has(c.id))];
+      return { ...student, cards, rankLabels };
+    }),
   };
 }
 
@@ -137,7 +150,7 @@ export function buildWonseoTableData(
 export function buildSubmittedWonseoTableData(roster: Roster[], cards: WonseoCard[]): WonseoTableData {
   const ordered = submittedInOrder(cards);
   const position = new Map(ordered.map((c, i) => [c.id, i]));
-  return buildWonseoTableData(roster, ordered, (c) => position.get(c.id)!);
+  return buildWonseoTableData(roster, ordered, [], (c) => position.get(c.id)!);
 }
 
 /** 교사 "전체 보기 / 접수한 원서 보기" 목록: 원서 1장 = 1줄. */
@@ -194,9 +207,12 @@ export function buildWonseoListRows(
   roster: Roster[],
   cards: WonseoCard[],
   variant: "all" | "submitted",
+  groups: WonseoCardGroup[] = [],
 ): WonseoListRow[] {
   const data =
-    variant === "submitted" ? buildSubmittedWonseoTableData(roster, cards) : buildWonseoTableData(roster, cards);
+    variant === "submitted"
+      ? buildSubmittedWonseoTableData(roster, cards)
+      : buildWonseoTableData(roster, cards, groups);
   const inRoster = new Set(roster.map((r) => r.student_id));
   return data.students
     .filter((s) => inRoster.has(s.studentId))
@@ -206,7 +222,8 @@ export function buildWonseoListRows(
         studentId: s.studentId,
         name: s.name,
         rank: i + 1,
-        rankLabel: listRankLabel(s.cards, i, variant),
+        // 번호를 안 받는 카드는 카드 보기처럼 지망 칸의 메모를 보여준다.
+        rankLabel: s.rankLabels ? (s.rankLabels.get(card.id) ?? card.rank ?? "") : listRankLabel(s.cards, i, variant),
         firstDate: firstEventDate(card),
       })),
     );
@@ -270,8 +287,9 @@ export function buildWonseoListColumns(
   cards: WonseoCard[],
   variant: "all" | "submitted",
   mode: AdmissionMode = "수시",
+  groups: WonseoCardGroup[] = [],
 ): WonseoListColumn[] {
-  const all = buildWonseoListRows(roster, cards, "all");
+  const all = buildWonseoListRows(roster, cards, "all", groups);
   const PAD = 2; // 좌우 여백 px-3 × 2 = 24px = 2em(12px 기준)
   const col = (label: string, values: string[], maxEm: number, extra = 0): WonseoListColumn => {
     const content = Math.max(textWidthEm(label), ...values.map(textWidthEm));

@@ -1,6 +1,6 @@
 // 실행: npx tsx src/lib/wonseo-table-data.check.ts
 import assert from "node:assert/strict";
-import type { Roster, WonseoCard } from "./database.types";
+import type { Roster, WonseoCard, WonseoCardGroup } from "./database.types";
 import {
   buildWonseoListColumns,
   buildWonseoListRows,
@@ -99,3 +99,24 @@ assert.deepEqual(
 assert.equal(colsAll.find((c) => c.label === "학과")!.widthEm, 4 + 2); // "경영학과" 4em + 여백
 assert.equal(textWidthEm("부산대 12"), 3 + 0.65 * 3);
 console.log("list columns ok");
+
+// 지망 순서는 카드 보기와 같다: 등록 시각이 아니라 그룹 순서 → 드래그한 순서이고, 번호를 안 받는 구역은 뒤로 간다.
+const ordered = buildWonseoListRows(
+  [{ student_id: "30201", name: "가나", rank_auto_assign: true }] as Roster[],
+  [
+    card("30201", { id: "last", sort_order: 2 }),
+    card("30201", { id: "first", sort_order: 1 }),
+    card("30201", { id: "memo", sort_order: 0, group_id: "off", rank: "예비용" }),
+    card("30201", { id: "top", sort_order: 3, group_id: "on" }),
+  ],
+  "all",
+  [
+    { id: "off", student_id: "30201", sort_order: 0, is_ranked: false },
+    { id: "on", student_id: "30201", sort_order: 1, is_ranked: true },
+  ] as WonseoCardGroup[],
+);
+assert.deepEqual(
+  ordered.map((r) => [r.card.id, r.rankLabel]),
+  [["top", "1지망"], ["first", "2지망"], ["last", "3지망"], ["memo", "예비용"]],
+);
+console.log("rank order ok");

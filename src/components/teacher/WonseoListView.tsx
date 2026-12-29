@@ -24,7 +24,7 @@ import {
   type PatchCard,
 } from "@/components/teacher/WonseoEditableCells";
 import { CopyCell } from "@/components/teacher/CopyCell";
-import type { AdmissionMode, Roster, SupportLevel, WonseoCard } from "@/lib/database.types";
+import type { AdmissionMode, Roster, SupportLevel, WonseoCard, WonseoCardGroup } from "@/lib/database.types";
 
 const LEVELS: SupportLevel[] = ["상향", "소신", "적정", "하향"];
 const EMPTY_FILTER: WonseoListFilter = { query: "", levels: [], category: "", university: "", group: "", result: "", sort: "student" };
@@ -38,6 +38,7 @@ const SELECT_CLASS =
 export function WonseoListView({
   roster,
   cards,
+  groups,
   mode,
   variant = "all",
   onPatch,
@@ -46,6 +47,7 @@ export function WonseoListView({
 }: {
   roster: Roster[];
   cards: WonseoCard[];
+  groups: WonseoCardGroup[];
   mode: AdmissionMode;
   /** "submitted"면 접수 표시(is_submitted)된 카드만, 지망·수험번호·일정 열을 더해 보여준다. */
   variant?: "all" | "submitted";
@@ -64,9 +66,9 @@ export function WonseoListView({
   }
   const submitted = variant === "submitted";
   const births = useMemo(() => new Map(roster.map((r) => [r.student_id, r.birth_date ?? ""])), [roster]);
-  const rows = useMemo(() => buildWonseoListRows(roster, cards, variant), [roster, cards, variant]);
+  const rows = useMemo(() => buildWonseoListRows(roster, cards, variant, groups), [roster, cards, variant, groups]);
   // 열 너비는 반 전체 원서 기준이라 탭·정렬·필터를 바꿔도 표가 흔들리지 않는다.
-  const columns = useMemo(() => buildWonseoListColumns(roster, cards, variant, mode), [roster, cards, variant, mode]);
+  const columns = useMemo(() => buildWonseoListColumns(roster, cards, variant, mode, groups), [roster, cards, variant, mode, groups]);
   const shown = useMemo(() => filterSortListRows(rows, filter), [rows, filter]);
   useEffect(() => onShownChange({ rows: shown, sort: filter.sort }), [onShownChange, shown, filter.sort]);
   const categories = useMemo(() => uniqueSorted(rows.map((r) => r.card.category)), [rows]);
