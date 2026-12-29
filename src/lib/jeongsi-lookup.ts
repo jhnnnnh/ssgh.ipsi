@@ -1,10 +1,10 @@
 import { createClient } from "@/lib/supabase/client";
-import { altUniversity, latestOfferingYear } from "@/lib/admission-offering-lookup";
+import { altUniversity, findOfferingMatch, latestOfferingYear } from "@/lib/admission-offering-lookup";
 import { admissionTypeSimilarity } from "@/lib/admission-cutoff-lookup";
 import { emptyResultYear } from "@/components/wonseo/RecentResultsTable";
 import type { PastCut } from "@/lib/jeongsi-forecast";
 import type { AutocompleteOption } from "@/components/ui/AutocompleteInput";
-import type { AdmissionCutoff, AdmissionOffering, RecentResultYear } from "@/lib/database.types";
+import type { AdmissionCutoff, AdmissionOffering, RecentResultYear, WonseoCard } from "@/lib/database.types";
 
 // 정시 모집요강·입결 조회. 정시 원서 카드와 정시 대입정보가 함께 쓴다.
 
@@ -202,6 +202,55 @@ export async function fetchJeongsiChanceData(
     ),
   ]);
   return { offerings, cuts };
+}
+
+/** 표에서 고른 모집단위를 정시 원서 카드로 저장한다. 원서 등록 창에서 불러오기를 했을 때와 같은 칸을 채운다. */
+export async function addJeongsiCard(
+  studentId: string,
+  university: string,
+  offering: ChanceOffering,
+  score: number,
+  sortOrder: number,
+): Promise<WonseoCard> {
+  const [match, cutoffs] = await Promise.all([
+    findOfferingMatch(offering.university, offering.department, offering.admission_type, "정시"),
+    fetchJeongsiCutoffs(offering.university, offering.department),
+  ]);
+  // 같은 이름이 여러 군이나 정원 구분에 있으면 표에서 고른 것과 군·인원이 같은 것을 쓴다.
+  const detail = (match.kind === "matched" ? [match.offering] : match.kind === "ambiguous" ? match.options : []).find(
+    (o) => o.recruitmentGroup === offering.recruitment_group && o.enrollment === offering.enrollment,
+  );
+  if (!detail) throw new Error("모집요강을 찾지 못했습니다.");
+  const lastYear = ((await latestOfferingYear("정시")) ?? new Date().getFullYear()) - 1;
+  const { data, error } = await createClient()
+    .from("wonseo_cards")
+    .insert({
+      student_id: studentId,
+      admission_period: "정시",
+      recruitment_group: detail.recruitmentGroup,
+      level: "적정",
+      university,
+      department: offering.department,
+      enrollment: detail.finalEnrollment ?? detail.enrollment,
+      category: detail.track,
+      sub_category: detail.admissionType,
+      selection_mode: detail.selectionMode,
+      stage_single: detail.methodSingle || null,
+      stage_1: detail.methodStage1 || null,
+      stage_2: detail.methodStage2 || null,
+      calculated_grade: String(score),
+      min_standard: detail.minStandard === "없음" ? null : detail.minStandard || null,
+      recent_results: replaceAutoFilled(
+        [lastYear, lastYear - 1, lastYear - 2].map((y) => emptyResultYear(String(y))),
+        [],
+        pickJeongsiResultYears(cutoffs, detail.admissionType, detail.recruitmentGroup),
+      ),
+      sort_order: sortOrder,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 /** 한 번에 1,000행까지만 오므로 끝까지 나눠 받는다. */

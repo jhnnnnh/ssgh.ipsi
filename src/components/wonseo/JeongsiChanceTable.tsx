@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, RotateCcw, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, RotateCcw, Search } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import { DEPARTMENT_FIELDS, departmentFields } from "@/lib/department-field";
@@ -15,7 +15,7 @@ import {
 import { calcJeongsiScore, findScoreProgram, findScoreUniversity } from "@/lib/jeongsi-score";
 import { RECRUITMENT_GROUPS } from "@/lib/wonseo-constants";
 import type { ChanceOffering } from "@/lib/jeongsi-lookup";
-import type { StudentCsatScores } from "@/lib/database.types";
+import type { StudentCsatScores, WonseoCard } from "@/lib/database.types";
 
 const SELECT_CLASS =
   "bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500";
@@ -127,7 +127,7 @@ function MultiFilter({
   );
 }
 
-type Row = {
+export type Row = {
   offering: ChanceOffering;
   university: string;
   score: number;
@@ -175,6 +175,17 @@ export function ForecastYears({ forecast, scores }: { forecast: JeongsiForecast;
 
 const difference = (row: Row) => (row.forecast ? Math.round((row.score - row.forecast.line) * 100) / 100 : null);
 
+const typeName = (type: string | null) => squash(type?.trim() || "일반전형").replace(/전형$/, "");
+/** 이미 원서 카드로 만든 모집단위인지. 직접 만든 카드의 "부산대학교" 같은 표기도 같은 대학으로 본다. */
+const hasCard = (cards: WonseoCard[], { university, offering }: Row) =>
+  cards.some(
+    (c) =>
+      findScoreUniversity(c.university ?? "")?.name === university &&
+      squash(c.department ?? "") === squash(offering.department) &&
+      c.recruitment_group === offering.recruitment_group &&
+      typeName(c.sub_category) === typeName(offering.admission_type),
+  );
+
 const seatsOf = (row: Row) => row.offering.final_enrollment ?? row.offering.enrollment;
 const shownPercent = (row: Row) =>
   row.forecast && Math.min(95, Math.max(5, Math.round(row.forecast.probability * 100)));
@@ -208,13 +219,21 @@ export function JeongsiChanceTable({
   offerings,
   forecaster,
   scores,
+  cards,
+  onAdd,
 }: {
   offerings: ChanceOffering[];
   forecaster: JeongsiForecaster;
   scores: StudentCsatScores;
+  /** 이 학생의 정시 원서 카드. 아직 못 받았으면 null이고 그동안은 추가할 수 없다. */
+  cards: WonseoCard[] | null;
+  onAdd: (row: Row) => Promise<void>;
 }) {
   const [filter, setFilter] = useState(EMPTY_FILTER);
   const [sort, setSort] = useState(DEFAULT_SORT);
+  const [adding, setAdding] = useState(false);
+  /** 화면이 바뀌기 전에 연달아 눌러도 카드가 두 장 생기지 않게 한다. */
+  const addingNow = useRef(false);
   const [opened, setOpened] = useState<Row | null>(null);
   const set = (patch: Partial<typeof EMPTY_FILTER>) => setFilter((f) => ({ ...f, ...patch }));
   const filtered = Object.values(filter).some((v) => v.length > 0);
@@ -273,6 +292,16 @@ export function JeongsiChanceTable({
       matchesQuery(filter.query, `${r.university} ${r.offering.department}`)
     );
   });
+
+  const added = !!(opened && cards && hasCard(cards, opened));
+  async function add(row: Row) {
+    if (addingNow.current) return;
+    addingNow.current = true;
+    setAdding(true);
+    await onAdd(row);
+    addingNow.current = false;
+    setAdding(false);
+  }
 
   return (
     <div className="space-y-3">
@@ -429,6 +458,9 @@ export function JeongsiChanceTable({
                           {r.offering.recruitment_group} {r.university}
                         </span>
                         {r.offering.department}
+                        {cards && hasCard(cards, r) && (
+                          <Check aria-label="원서 카드에 있음" className="ml-1 inline w-3.5 h-3.5 text-indigo-600" />
+                        )}
                       </button>
                     </td>
                     <td className={cn(TD, "hidden md:table-cell")}>{r.offering.admission_type}</td>
@@ -448,6 +480,19 @@ export function JeongsiChanceTable({
         open={opened !== null}
         onClose={() => setOpened(null)}
         title={opened ? `${opened.university} ${opened.offering.department}` : ""}
+        footer={
+          opened &&
+          !opened.blocked && (
+            <button
+              type="button"
+              disabled={!cards || added || adding}
+              onClick={() => void add(opened)}
+              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition disabled:opacity-60"
+            >
+              {added ? "추가됨" : adding ? "추가하는 중" : "원서 카드에 추가"}
+            </button>
+          )
+        }
       >
         {opened && <RowDetail row={opened} scores={scores} />}
       </Modal>

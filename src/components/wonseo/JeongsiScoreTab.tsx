@@ -4,14 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { useToast } from "@/components/providers/ToastProvider";
 import { CsatScoresButton } from "@/components/wonseo/CsatScoresButton";
-import { ForecastYears, JeongsiChanceTable } from "@/components/wonseo/JeongsiChanceTable";
+import { ForecastYears, JeongsiChanceTable, type Row } from "@/components/wonseo/JeongsiChanceTable";
 import {
   buildJeongsiForecaster,
   formatProbability,
   probabilityColor,
   type JeongsiForecaster,
 } from "@/lib/jeongsi-forecast";
-import { fetchJeongsiChanceData } from "@/lib/jeongsi-lookup";
+import { addJeongsiCard, fetchJeongsiChanceData } from "@/lib/jeongsi-lookup";
 import { createClient } from "@/lib/supabase/client";
 import {
   JEONGSI_SCORE_YEAR,
@@ -107,6 +107,16 @@ function StudentScores({ studentId, picker }: { studentId: string; picker?: Reac
     };
   }, [studentId]);
 
+  async function addCard({ university, offering, score }: Row) {
+    try {
+      const card = await addJeongsiCard(studentId, university, offering, score, cards?.length ?? 0);
+      setCards((list) => buildJeongsiSections([...(list ?? []), card]).flatMap((s) => s.cards));
+      showToast("정시원서에 카드를 추가했습니다.", "success");
+    } catch {
+      showToast("카드를 추가하지 못했습니다. 다시 시도해 주세요.", "error");
+    }
+  }
+
   async function saveScore(card: WonseoCard, text: string) {
     const { data, error } = await createClient()
       .from("wonseo_cards")
@@ -133,7 +143,13 @@ function StudentScores({ studentId, picker }: { studentId: string; picker?: Reac
         ) : dataFailed ? (
           <p className="text-sm text-slate-500">모집요강과 지난 입결을 불러오지 못했어요. 새로고침해 주세요.</p>
         ) : data && forecaster ? (
-          <JeongsiChanceTable offerings={data.offerings} forecaster={forecaster} scores={scores} />
+          <JeongsiChanceTable
+            offerings={data.offerings}
+            forecaster={forecaster}
+            scores={scores}
+            cards={failed ? null : cards}
+            onAdd={addCard}
+          />
         ) : (
           <p className="text-sm text-slate-500">불러오는 중이에요.</p>
         )}
